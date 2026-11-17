@@ -1,210 +1,282 @@
-# Ambiance MCP Server
+# Ambiance MCP
 
-> **Unlock smarter coding: 60-80% fewer tokens, deeper insights, and seamless IDE integration**
+Give coding agents ranked code locations, numbered source excerpts, and ways to
+follow dependencies across a project. Search with issue wording, read selected
+source, and refine the next query using what the code reveals.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen)](https://nodejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.1+-blue)](https://www.typescriptlang.org/)
-[![Version](https://img.shields.io/badge/version-0.2.5-blue)](https://github.com/sbarron/AmbianceMCP)
+Ambiance MCP shares its retrieval engine with Ambiance CLI. The default tools
+run locally without an LLM API key. Semantic search, AI advice, and cloud tools
+can be enabled when needed.
 
-Tired of bloated code contexts wasting your AI tokens and slowing down your workflow? Ambiance MCP delivers intelligent, compressed code analysis that slashes token usage by 60-80% while preserving full semantic depth. Get precise context for debugging, understanding, and navigation—offline-ready, multi-language support, and extensible with AI or cloud features. Boost productivity in your IDE without the overhead.
+MCP **0.4.0-rc.1** installs CLI **0.7.0-rc.1** as its runtime. The client
+configuration below requires that MCP version on npm. To try the adapter from a
+checkout, see [building from source](CONTRIBUTING.md#building-from-source).
 
-Use as an MCP tool in your IDE or directly from the command line for flexible integration with your development workflow.
+## Connect your MCP client
 
-## Why Ambiance?
-- **Save Tokens & Costs:** Semantic compaction means fewer tokens for AI prompts, reducing expenses and speeding up responses.
-- **Deeper Insights Faster:** AST parsing and embeddings uncover hidden patterns, helping you debug issues, trace logic, and grasp project architecture in seconds.
-- **Offline Power:** Core features work without internet, keeping you productive anywhere.
-- **Seamless Integration:** Plug into your IDE for real-time context, with optional AI enhancements for smarter analysis.
-- **Scalable for Any Project:** Handles TypeScript, JavaScript, Python, Go, Rust—whether local or GitHub-based.
+Requires **Node.js 22 or newer**, with npm/npx available to your client. Add an
+Ambiance server to its MCP configuration, then reconnect:
 
-## 🚀 Quick Start
-
-### 1. Install Globally
-```bash
-npm install -g @jackjackstudios/ambiance-mcp
-```
-
-### 2. Set Up Embeddings (For Best Results)
-In your project directory:
-```bash
-cd /path/to/your/project
-ambiance-mcp embeddings create
-```
-This enables semantic search—takes 2-10 minutes once, then auto-updates on changes.
-
-### 3. Configure Your IDE
-Add this to your IDE's MCP server settings. Set `WORKSPACE_FOLDER` to your project path.
-
-**Windows:**
-```json
-{
-  "mcpServers": {
-    "ambiance": {
-      "command": "cmd",
-      "args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@latest"],
-      "env": {
-        "WORKSPACE_FOLDER": "C:\\DevelopmentDirectory\\YourProject",
-        "USE_LOCAL_EMBEDDINGS": "true"
-      }
-    }
-  }
-}
-```
-
-**macOS/Linux:**
 ```json
 {
   "mcpServers": {
     "ambiance": {
       "command": "npx",
-      "args": ["-y", "@jackjackstudios/ambiance-mcp@latest"],
+      "args": ["-y", "@jackjackstudios/ambiance-mcp@0.4.0-rc.1"],
       "env": {
-        "WORKSPACE_FOLDER": "/path/to/your/project",
-        "USE_LOCAL_EMBEDDINGS": "true"
+        "USE_LOCAL_EMBEDDINGS": "false"
       }
     }
   }
 }
 ```
 
-### 4. Go!
-Ambiance auto-activates based on your setup. Add `OPENAI_API_KEY` for AI boosts or `AMBIANCE_API_KEY` for GitHub integration.
+The CLI runtime is installed as a package dependency. Your MCP client launches
+Ambiance over stdio when it connects; a separate server terminal is unnecessary.
+Each connected client sends requests to its own registered server process.
+On Windows, clients that cannot launch `npx` directly can use `"command": "cmd"`
+with `"args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@0.4.0-rc.1"]`.
 
-## ✨ Core Features & Benefits
+This configuration exposes eight local tools with embeddings disabled. To check
+the connection, ask your agent to call `local_runtime_status`, then discover and
+read a function in your project and cite its source lines.
 
-- **Semantic Code Compaction:** Shrink contexts by 60-80% without losing meaning—ideal for efficient AI interactions and faster coding.
-- **Project Navigation & Hints:** Instantly map your codebase structure, spotting key files and patterns to accelerate onboarding and refactoring.
-- **File & Debug Analysis:** Extract symbols, explain code, and pinpoint errors using AST—saving hours on troubleshooting.
-- **Embeddings for Similarity Search:** Offline semantic queries find relevant code chunks quickly, enhancing accuracy in large projects.
-- **Multi-Language Support:** Works across TypeScript, JavaScript, Python, Go, Rust for versatile development.
+## Select the project
 
-## 🔧 Basic Configuration
+Pass the repository or worktree's absolute path as `projectPath` and reuse it on
+follow-up calls. An agent working inside a Git worktree can obtain it with
+`git rev-parse --show-toplevel`. One registration can serve different projects;
+the path can change on the next call without editing server configuration.
 
-Set these environment variables in your IDE config or terminal:
+If omitted, a single workspace folder supplied by the client selects the project.
+Multiple folders, no folders, or a failed workspace lookup require an explicit
+`projectPath`. Clients without MCP roots support use `WORKSPACE_FOLDER` or the
+server's launch directory as a fallback.
 
-| Variable | Purpose | Required? | Default |
-|----------|---------|-----------|---------|
-| `WORKSPACE_FOLDER` | Your project path | Yes | Auto-detects if possible |
-| `USE_LOCAL_EMBEDDINGS` | Enable offline semantic search | No | `false` |
-| `OPENAI_API_KEY` | Unlock AI-powered insights | No | - |
-| `AMBIANCE_API_KEY` | Access GitHub repos | No | - |
+Replace `/absolute/path/to/repo` in the examples with your project directory.
+Windows paths are supported; escape backslashes inside JSON strings.
 
-For AI: Add `OPENAI_BASE_MODEL=gpt-4` (or your preferred model) and set `OPENAI_PROVIDER` to target a specific vendor.  
-For embeddings: Set `LOCAL_EMBEDDING_MODEL=all-MiniLM-L6-v2` for customization.
+## Tools
 
-### Provider Credentials
+Use `local_explore` to build context incrementally. `discover` ranks ordinary issue
+words with lexical retrieval; opt-in `mode: "hybrid"` uses a ready local semantic
+index and reports the effective mode. `search` preserves literal matching. Select
+source and choose dependency/reference/route candidates from that evidence; copy
+a returned `ref` into `read` or `follow`. Batch discovery with `queries` and reads
+with `selections`, under one response budget. Scope searches to a file or folder.
+The host agent chooses each hop and verifies behavior. Direct reads and normal
+source tools are also available; no exploration or context call is mandatory.
 
-AI features now support multiple OpenAI-compatible providers. Set one of the following keys alongside `OPENAI_PROVIDER` (default: `openai`):
+For a project with upload cancellation, call `local_explore` to discover candidates:
 
-| Provider (`OPENAI_PROVIDER`) | Primary Key(s) | Notes |
-|-----------------------------|----------------|-------|
-| `openai` | `OPENAI_API_KEY` | Supports GPT‑5 responses API with caching metadata |
-| `anthropic` | `ANTHROPIC_API_KEY`, fallback `OPENAI_API_KEY` | Claude 3.5 / Claude 3 family |
-| `openrouter` | `OPENROUTER_API_KEY`, fallback `OPENAI_API_KEY` | OpenRouter aggregated models |
-| `grok` | `XAI_API_KEY` or `GROK_API_KEY`, fallback `OPENAI_API_KEY` | Grok (xAI) via OpenAI protocol |
-| `groq` | `GROQ_API_KEY`, fallback `OPENAI_API_KEY` | Groq hosted Llama models |
-| `qwen` | `QWEN_API_KEY` or `DASHSCOPE_API_KEY`, fallback `OPENAI_API_KEY` | Qwen compatible endpoints |
-| `together` | `TOGETHER_API_KEY`, fallback `OPENAI_API_KEY` | Together.ai models |
-| `azure` | `AZURE_OPENAI_API_KEY`, fallback `OPENAI_API_KEY` | Requires `AZURE_OPENAI_ENDPOINT` |
+```json
+{
+  "projectPath": "/absolute/path/to/repo",
+  "action": "discover",
+  "query": "cancel upload retry",
+  "scope": "src"
+}
+```
 
-You can also set a default comparison list with `AI_COMPARE_MODELS` (comma-separated `provider:model` pairs) for the CLI comparison utility.
+Select a relevant target and copy its returned `ref` into a source read:
 
-## Advanced Usage
+```json
+{
+  "projectPath": "/absolute/path/to/repo",
+  "action": "read",
+  "ref": "<ref returned by discover>"
+}
+```
 
-### How Embeddings Supercharge Your Workflow
-Embeddings generate in the background on first use (with `USE_LOCAL_EMBEDDINGS=true`), using AST fallback for immediate results. A file watcher auto-updates them every 3 minutes on changes—efficient and incremental.
+If that source calls `abortUpload`, refine discovery with the observed symbol
+and check which adapter the caller imports. Batch independent queries with
+`queries: ["abortUpload", "upload adapter"]` and selected reads with
+`selections: [{ "ref": "<first ref>" }, { "ref": "<second ref>" }]`.
+Inspect each outcome for empty, delivered, deferred, or rejected evidence.
+Use `follow` for candidate dependencies, references, or routes, then read the
+needed source. Changed source requires a new search. Stop when the question is
+grounded in evidence.
 
-Manual control via CLI:
-- `ambiance-mcp embeddings status` – Check progress and stats.
-- `ambiance-mcp embeddings create --force` – Regenerate all.
+A literal `search` for `cancel upload retry` looks for that phrase. If it returns
+no matches, try `discover` with the same words, narrow the scope, or refine using
+an identifier already found in source. Empty results alone do not establish that
+the code or behavior is absent.
 
-### Available Tools
-Use these via your IDE or CLI for targeted analysis.
+The default tool set is deliberately small:
 
-**Core (Offline):**
-- `local_context`: Compact code for queries like "authentication system".
-- `local_project_hints`: Get architecture overviews.
-- `local_file_summary`: Analyze files with symbols.
-- `local_debug_context`: Debug from error logs.
-- `manage_embeddings`: Control embeddings.
+| Tool                     | Purpose                                                             |
+| ------------------------ | ------------------------------------------------------------------- |
+| `local_explore`          | Agent-selected search, complete source reads, and relationship hops |
+| `local_context`          | Budgeted source evidence; defaults to CLI index output              |
+| `local_project_hints`    | Project orientation and architecture                                |
+| `local_file_summary`     | File symbols and analysis                                           |
+| `local_debug_context`    | Evidence for errors and stack traces                                |
+| `ast_grep_search`        | Structural search with exact source locations                       |
+| `local_project_manifest` | Project file and symbol manifest                                    |
+| `local_runtime_status`   | Runtime and dependency diagnostics on demand                        |
 
-**AI-Enhanced (Needs `OPENAI_API_KEY`):**
-- `ai_get_context`: Smarter context with AI.
-- `ai_project_hints`: Deeper insights.
-- `ai_code_explanation`: Auto-document code.
+Enable specialized tools with comma-separated `AMBIANCE_MCP_TOOLS` groups:
 
-**Cloud (Needs `AMBIANCE_API_KEY`):**
-- `ambiance_search_github_repos`: Find repos.
-- `ambiance_list_github_repos`: List yours.
-- `ambiance_get_context`: Pull repo context.
+| Group         | Additional tools                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `frontend`    | `frontend_insights`                                                                                                |
+| `maintenance` | `manage_embeddings`                                                                                                |
+| `handoff`     | `local_handoff`                                                                                                    |
+| `ai`          | `ai_get_context`, `ai_code_explanation`, `ai_project_insights`, `ai_debug`                                         |
+| `cloud`       | `ambiance_search_github_repos`, `ambiance_list_github_repos`, `ambiance_get_context`, `ambiance_get_graph_context` |
+| `all`         | All groups                                                                                                         |
 
-### Command Line Interface
-Run tools directly for testing or scripts—no IDE needed.
+All seven previous local tool names remain available. Set
+`AMBIANCE_MCP_TOOLS=frontend,maintenance` to expose the specialized local tools.
+Existing `USE_LOCAL_EMBEDDINGS=true` or `USE_LOCAL_STORAGE=true` configurations
+also expose `manage_embeddings`; the latter retains its legacy configuration alias.
+AI and cloud groups require their existing provider credentials when called.
 
-**Key Commands:**
-- `ambiance-mcp context --query "How does auth work?" --task-type understand`
-- `ambiance-mcp hints --format json --use-ai`
-- `ambiance-mcp summary src/index.ts --include-symbols`
-- `ambiance-mcp debug "TypeError: undefined"`
-- `ambiance-mcp grep "function $NAME($ARGS)" --language typescript`
-- `ambiance-mcp compare --prompt "Summarize the new release notes" --models openai:gpt-5,anthropic:claude-3-5-sonnet-latest`
+Startup connects without provider probes, embedding model loading, or background
+index generation. A context request can use the CLI's incremental index refresh.
+`USE_LOCAL_EMBEDDINGS=false` or per-request `useEmbeddings=false` keeps context
+retrieval deterministic. Optional provider failures are reported when invoked.
 
-Global options: `--project-path`, `--format json`, `--output file.json`, `--verbose`.
+## Optional AI advice
 
-For full options, run `ambiance-mcp --help`.
+Enable the `ai` group to ask a configured LLM for summaries, explanations, or
+debugging guidance. The adviser is separate from the model running your coding
+agent. AI calls send selected project context and the question to the configured
+provider, using your API account and its pricing.
 
-## 📖 More Docs
-- Source & contributions: https://github.com/sbarron/AmbianceMCP
-- Detailed CLI: `ambiance-mcp --help --expanded`
+For OpenAI, make `OPENAI_API_KEY` available to the server through your client's
+secret or environment configuration. Add these settings to the server's `env`
+object and reconnect:
 
-**Change Log: Version 0.2.4"
-feat: Major enhancements to embedding management, AI tools, and frontend analysis
+```json
+{
+  "AMBIANCE_MCP_TOOLS": "ai",
+  "OPENAI_PROVIDER": "openai",
+  "OPENAI_BASE_URL": "https://api.openai.com/v1",
+  "OPENAI_BASE_MODEL": "gpt-6-luna",
+  "OPENAI_MINI_MODEL": "gpt-6-luna",
+  "OPENAI_REASONING_EFFORT": "medium",
+  "USE_OPENAI_EMBEDDINGS": "false"
+}
+```
 
-- **Embedding Management & Automation**: 
-  - Added CLI controls for manual start/stop of automated embeddings updates
-  - Enhanced automatic indexing system with improved background processing
-  - Refactored embedding storage to resolve SQLite memory leak issues
+This example explicitly selects Luna at medium effort for both model slots.
+Set both slots to `gpt-6.1-terra` to select Terra instead. Model access and
+supported reasoning settings depend on the configured provider and model.
 
-- **AI Tools Enhancement**:
-  - Improved AI-powered project insights with better pattern detection
-  - Enhanced semantic compaction for more efficient code analysis
-  - Updated analysis, explanation, and insights prompt templates
-  - Strengthened local context processing with enhanced semantic understanding
+For `ai_get_context`, inspect `data.sourceEvidence` alongside the adviser report
+and cite the returned paths and numbered source. If the needed branch is missing,
+refine with `local_explore` and read it. The report is advice; source evidence
+and task verification determine whether an answer or edit is supported.
 
-- **Frontend Analysis Improvements**:
-  - Enhanced frontend_insights with better styling file filtering
-  - Added composition analysis for file types in frontend components
-  - Improved environment detection and component analysis capabilities
+## Semantic retrieval
 
-- **Infrastructure Updates**:
-  - Streamlined CLI documentation with simplified installation instructions
-  - Enhanced tool helper utilities and database evidence processing
-  - Improved project hints functionality for better codebase navigation
+Use `mode: "hybrid"` with `local_explore` to add semantic candidates from a ready
+local index. It reports the effective mode and index status and falls back when
+that index is unavailable; discovery does not build or repair it.
 
-  **Change Log: Version 0.2.5"
-feat: Expanded AI provider support, multi-model comparison tool, enhanced debug context analysis
+For `local_context` and `ai_get_context`, `useEmbeddings=true` enables semantic
+retrieval and may build or refresh an index. `useEmbeddings=false` selects
+deterministic retrieval. Model setup and indexing time are separate from the
+response-token budget. Enable the `maintenance` group for index status and
+explicit create, update, or repair operations.
 
-- **AI Provider Expansion**:
-  - Added support for `openrouter`, `grok`, and `groq` providers
-  - Implemented provider-specific API key environment variable priority system
-  - Enhanced provider configuration with fallback API key support
+## Response contract
 
-- **Multi-Model Comparison Tool**:
-  - New `compare` CLI command for side-by-side AI model evaluation
-  - Support for comparing multiple providers and models with the same prompt
-  - Performance metrics, usage statistics, and response comparison
-  - Configurable temperature, max tokens, and system prompts
+Every tool advertises input and output schemas. Results contain matching JSON in
+`content[0].text` and `structuredContent`:
 
-- **Debug Context Enhancements**:
-  - Improved error context processing with focused embedding queries
-  - Enhanced symbol matching and error type detection
-  - Better semantic relevance ranking for debug assistance
+```json
+{
+  "success": true,
+  "tool": "local_context",
+  "data": {
+    "files": ["src/example.ts"],
+    "locations": [[0, "example", 4, 9]],
+    "totalLocations": 1
+  },
+  "truncated": false,
+  "estimatedTokens": 135
+}
+```
 
-- **Embedding Management & Automation**:
-  - Added CLI controls for manual start/stop of automated embeddings updates
-  - Fixed SQLite memory leak issues in embedding storage
+For context index output, `locations` contains ranked rows in the form
+`[fileIndex, symbol, startLine, endLine]`. Resolve `files[fileIndex]` against the
+returned `projectPath`. Line numbers are one-based. A file dictionary avoids
+repeating long paths, and index text is omitted because it repeats those locations.
+`totalLocations` reports the untrimmed count. Low budgets drop the lowest-ranked
+locations atomically and set `truncated=true` while preserving file IDs.
 
+The adapter omits repeated context bundles and answer drafts. It keeps retrieval
+metadata and embedding freshness or degradation information. For tools other than
+`local_explore`, `maxTokens` defaults to 3000. Context accepts 256-64000; other
+tools retain their 256-16000 range.
+The budget counts the complete serialized tool result, including both text and
+structured output and JSON escaping. Token counts use a four-characters-per-token
+estimate; they are not model-specific tokenizer guarantees.
 
-## 📄 License
-MIT – See [LICENSE](LICENSE).
+`local_explore` has a separate budget contract: its `maxTokens` defaults to 6000
+and accepts 256-16000 for the shared JSON evidence payload. The adapter allows
+additional space for the MCP envelope and duplicated representations, capped at
+`min(64000, maxTokens * 4 + 1024)`. Its `maxTokens` is not the whole-response
+limit described above. Inspect per-query and per-read outcomes when a batch
+cannot fit all selected evidence.
+
+For a curated source bundle, use `format="enhanced"`. `contextTokens` controls
+source-evidence generation independently of that whole-response budget:
+
+| Output               |         Source budget | Whole MCP response budget |
+| -------------------- | --------------------: | ------------------------: |
+| Index navigation     |      No source bodies |          `maxTokens=3000` |
+| Source bundle        |  `contextTokens=6000` |         `maxTokens=16000` |
+| Larger source bundle | `contextTokens=12000` |         `maxTokens=32000` |
+
+These are ceilings, not targets. `index` remains compact when its locations fit;
+raising a token budget does not automatically increase the selected location
+count. Source bundles preserve complete attributed excerpts when the response
+must be reduced. They do not silently discard all source text to fit navigation.
+Compare actual provider usage, since CLI JSON and MCP envelopes have different
+serialization overhead. Make additional targeted queries when evidence is missing;
+first-call orientation does not impose a universal one-call limit.
+
+When `truncated=true` and needed evidence is missing, narrow the query, request a
+selected file summary, or raise the budget. Handler failures, including `{success:false}`, return `isError=true`
+with an error code, message, and recovery suggestion. Cancellation stops waiting
+and propagates a signal; already-started work may finish, including mutations.
+
+## CLI and handoffs
+
+Direct commands run the installed CLI. Existing `context --query` and
+`--format json` spellings are translated for compatibility:
+
+```powershell
+ambiance-mcp context --query "resolveSessionSelection" --format json --no-embeddings
+ambiance-mcp embeddings status --json
+ambiance-mcp handoff list --json
+```
+
+The optional handoff tool scopes discovery to the current project by default and
+creates compact handoffs. Cross-project discovery uses `allProjects=true`.
+Raw transcript export requires `includeTranscript=true`.
+
+CLI context packs are reusable retrieval presets. Saved evidence snapshots from
+older MCP betas are a different format and are not automatically migrated.
+
+## Troubleshooting
+
+| Symptom                                  | Next step                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Client cannot start the server           | Check Node.js 22+, the configured command, and availability of the pinned package version.  |
+| Wrong project or `PROJECT_PATH_REQUIRED` | Pass an existing absolute `projectPath` on the call and its follow-ups.                     |
+| Empty discovery or search                | Inspect recovery guidance, check scope, and refine using words or identifiers from source.  |
+| Source deferred or response truncated    | Read fewer selected targets, narrow the query, or increase the relevant budget.             |
+| Semantic setup is slow                   | Use lexical discovery or `useEmbeddings=false`; inspect index status separately.            |
+| AI tools are missing                     | Enable the `ai` group and reconnect the client.                                             |
+| AI calls fail                            | Check server-side credentials, provider endpoint, model access, and `local_runtime_status`. |
+
+## Development
+
+For source builds, the local Codex launcher, and release checks, see
+[CONTRIBUTING](CONTRIBUTING.md).
+
+MIT. See [LICENSE](LICENSE).

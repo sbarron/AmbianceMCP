@@ -1,310 +1,93 @@
-# Contributing to Ambiance MCP Server
+# Contributing
 
-We love your input! We want to make contributing to Ambiance MCP Server as easy and transparent as possible, whether it's:
+Ambiance CLI is the owner of project intelligence. Make retrieval, indexing,
+embedding, AST, and handoff changes in the adjacent AmbianceCLI project. Its
+supported `@jackjackstudios/ambiance-cli/runtime` export is the adapter boundary.
 
-- Reporting a bug
-- Discussing the current state of the code
-- Submitting a fix
-- Proposing new features
-- Becoming a maintainer
+This project owns `src/index.ts`, `src/cli.ts`, and `src/mcp/`: MCP transport,
+tool schemas, response projection, and budgets. Older engine sources and tests
+remain as historical reference and are excluded from this build and npm package.
+Do not add new retrieval logic to them.
 
-## Development Process
+The active adapter suite uses Node's built-in test runner. Historical engine
+tests and Jest configuration are retained as reference, outside the supported
+adapter checks; their development tooling is owned by the CLI project.
 
-We use GitHub to host code, track issues and feature requests, and accept pull requests.
+## Building from source
 
-### Pull Requests
+With Node.js 22 or newer, run these commands from the MCP checkout. The lockfile
+pins the CLI runtime and its registry integrity.
 
-1. Fork the repo and create your branch from `main`
-2. If you've added code that should be tested, add tests
-3. If you've changed APIs, update the documentation
-4. Ensure the test suite passes
-5. Make sure your code follows our style guidelines
-6. Issue that pull request!
-
-## Code Quality Standards
-
-### Required Checks
-
-Before submitting a PR, ensure:
-
-```bash
-# Build succeeds
+```powershell
+npm ci
 npm run build
-
-# All tests pass
-npm test
-npm run test:coverage
-
-# Performance benchmarks pass
-npm run benchmark:current
-
-# No console.log in production code
-npm run lint  # (when available)
 ```
 
-### Coding Standards
+For a local MCP client configuration, replace the published `npx` command in
+the [README](README.md) with `node` and the absolute path to
+`AmbianceMCP/dist/src/cli.js` in `args`.
 
-- **TypeScript**: Use strict typing throughout
-- **Error Handling**: Always include proper error context
-- **Logging**: Use the centralized logger, never console.*
-- **Security**: Validate all inputs, sanitize file paths
-- **Performance**: Consider memory usage and processing time
-- **Documentation**: Add JSDoc comments for public APIs
+## Testing with Codex
 
-### Example Code Style
+From this checkout, launch the locally built server with:
 
-```typescript
-/**
- * Compacts code context using semantic analysis
- * @param projectPath - Absolute path to project root
- * @param options - Compaction configuration options
- * @returns Promise resolving to compacted context
- * @throws {Error} When project path is invalid or inaccessible
- */
-export async function compactContext(
-  projectPath: string,
-  options: CompactionOptions
-): Promise<CompactedProject> {
-  // Validate inputs
-  if (!path.isAbsolute(projectPath)) {
-    throw new Error('Project path must be absolute');
-  }
-
-  try {
-    // Implementation with proper error handling
-    const result = await processProject(projectPath, options);
-    
-    logger.info('Context compaction completed', {
-      projectPath,
-      originalSize: result.originalTokens,
-      compactedSize: result.compactedTokens,
-      compressionRatio: result.compressionRatio
-    });
-    
-    return result;
-  } catch (error) {
-    logger.error('Context compaction failed', {
-      projectPath,
-      error: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined
-    });
-    throw error;
-  }
-}
+```powershell
+.\scripts\start-codex-ambiance.ps1
 ```
 
-## Testing Guidelines
+The launcher selects the local build for that Codex session with embeddings
+disabled. Use `/mcp` to inspect the connection. From another worktree, invoke
+the launcher by its absolute path; the caller's directory remains the project.
 
-### Test Structure
+To enable adviser tools in PowerShell 7, supply a key if it is not already set,
+then select the model and reasoning effort:
 
-```typescript
-describe('SemanticCompactor', () => {
-  beforeEach(() => {
-    // Setup test environment
-  });
-
-  afterEach(() => {
-    // Cleanup resources
-  });
-
-  it('should compress TypeScript files with proper context preservation', async () => {
-    // Arrange
-    const projectPath = '/path/to/test/project';
-    const options = { maxTokens: 4000 };
-
-    // Act
-    const result = await compactor.compact(projectPath, options);
-
-    // Assert
-    expect(result.compressionRatio).toBeGreaterThan(0.6);
-    expect(result.compactedTokens).toBeLessThan(options.maxTokens);
-    expect(result.compactedContent).toContain('function');
-  });
-
-  it('should handle errors gracefully for invalid paths', async () => {
-    // Arrange
-    const invalidPath = '/nonexistent/path';
-
-    // Act & Assert
-    await expect(compactor.compact(invalidPath)).rejects.toThrow('Project path');
-  });
-});
+```powershell
+$env:OPENAI_API_KEY = Read-Host -MaskInput 'OpenAI API key'
+$env:AMBIANCE_MCP_TOOLS = 'ai'
+$env:OPENAI_BASE_MODEL = 'gpt-6-luna'
+$env:OPENAI_REASONING_EFFORT = 'medium'
+.\scripts\start-codex-ambiance.ps1
 ```
 
-### Coverage Requirements
+The launcher forwards the key by name and configures both Ambiance model slots
+with the selected adviser. Use `gpt-6.1-terra` for Terra. Its AI defaults are Luna
+and medium effort; these launcher defaults are separate from runtime defaults
+and Codex's own model settings. Reconnect after changing configuration.
 
-- Minimum 85% line coverage
-- Test error handling paths
-- Include integration tests for tool combinations
-- Performance regression tests for large codebases
+## Validation and release
 
-## Architecture Guidelines
+Required adapter checks:
 
-### File Organization
-
-```
-src/
-├── compactor/          # Semantic analysis and compression
-├── tools/             # MCP tool definitions and handlers  
-├── local/             # Local project detection and indexing
-├── client/            # Cloud service integration
-├── core/              # Shared utilities and validation
-├── utils/             # Logging and helper functions
-└── lightweightServer.ts # Main MCP server entry point
+```powershell
+npm run check
+npm run test:release -- <absolute-path-to-cli-tarball> <absolute-path-to-mcp-tarball>
 ```
 
-### Design Principles
+Pack MCP after its build with `npm pack --ignore-scripts --pack-destination <directory>`.
+Acceptance compares a supplied MCP archive with the current build and installs the
+supplied file. With only a CLI archive, it retains the MCP archive beside the
+report in a content-specific directory. Set `AMBIANCE_RELEASE_REPORT` to select
+the report path. It records both archive paths and checksums, and checks npm's
+consumer lockfile against both archives.
 
-1. **Layered Architecture**: Clear separation between tools, core logic, and integrations
-2. **Dependency Injection**: Configurable backends (local vs OpenAI vs cloud)
-3. **Fail-Safe Design**: Always provide basic functionality when external services fail
-4. **Resource Management**: Proper cleanup of file handles, parsers, and memory
-5. **Extensibility**: Plugin-friendly architecture for new language support
+Once the CLI is published, append `--registry-cli` to the release check. The
+consumer installs the MCP tarball alone and resolves its pinned CLI through npm.
+The check compares the published CLI integrity with the supplied CLI tarball
+before exercising the installed adapter.
 
-## Issue Reporting
+For a CLI runtime change, also run its build, skill verification, and full test
+suite. Add meaningful coverage for changed protocol behavior. The MCP tests cover
+schemas, false-success errors, concurrent calls, cancellation, response budgets,
+and real stdio calls against the installed runtime.
 
-### Bug Reports
+Preserve the existing executable name and local tool names. Keep model loading and
+provider checks out of startup. Use stderr for diagnostics; stdout is JSON-RPC only.
+Validate structured output, and count both response representations when applying
+budgets. State truncation and degraded retrieval explicitly.
 
-Please include:
-
-- Node.js version and OS
-- MCP server version
-- IDE being used (Claude Code, Cursor, VS Code)
-- Minimal reproduction case
-- Expected vs actual behavior
-- Relevant log output
-
-### Feature Requests
-
-Please include:
-
-- Clear description of the problem you're trying to solve
-- Proposed solution or API design
-- Alternative solutions you've considered
-- Examples of how it would be used
-
-## Commit Guidelines
-
-### Commit Message Format
-
-```
-type(scope): description
-
-[optional body]
-
-[optional footer]
-```
-
-### Types
-
-- **feat**: New feature
-- **fix**: Bug fix
-- **docs**: Documentation changes
-- **style**: Code style changes (formatting, etc.)
-- **refactor**: Code changes that neither fix bugs nor add features
-- **perf**: Performance improvements
-- **test**: Adding or updating tests
-- **chore**: Maintenance tasks
-
-### Examples
-
-```
-feat(compactor): add Python AST parsing support
-
-Implements tree-sitter based Python parsing with symbol extraction
-for functions, classes, and imports. Includes comprehensive test
-coverage and performance benchmarks.
-
-Closes #123
-```
-
-```
-fix(tools): handle file permission errors gracefully
-
-Previously, permission errors would crash the tool execution.
-Now they're logged as warnings and the tool continues processing
-other files.
-
-Fixes #456
-```
-
-## Performance Considerations
-
-### Memory Usage
-
-- Keep peak memory under 100MB for typical projects
-- Implement proper disposal patterns for large objects
-- Use streaming approaches for large file processing
-
-### Processing Speed
-
-- Target <5 seconds for 100-file projects
-- Cache expensive operations when possible
-- Provide progress feedback for long operations
-
-### Token Efficiency
-
-- Maintain 60-80% compression ratios
-- Preserve semantic meaning in compressed output
-- Optimize for common LLM context windows (4K, 8K, 16K tokens)
-
-## Documentation Standards
-
-### Code Documentation
-
-- JSDoc comments for all public APIs
-- Inline comments for complex algorithms
-- README files for major components
-- Architecture decision records (ADRs) for significant changes
-
-### User Documentation
-
-- Clear installation instructions for all supported IDEs
-- Usage examples with real-world scenarios
-- Troubleshooting guides for common issues
-- Performance tuning recommendations
-
-## Security Guidelines
-
-### Input Validation
-
-- Validate all file paths for traversal attacks
-- Sanitize user queries for regex injection
-- Limit file sizes and processing time
-- Never log sensitive information (API keys, tokens, etc.)
-
-### API Key Handling
-
-- Store keys in environment variables only
-- Validate key formats before use
-- Handle authentication failures gracefully
-- Provide clear error messages for key issues
-
-## Release Process
-
-### Version Management
-
-We follow [Semantic Versioning](https://semver.org/):
-
-- **MAJOR**: Breaking changes to MCP tools or APIs
-- **MINOR**: New features, new tools, or enhanced functionality
-- **PATCH**: Bug fixes and performance improvements
-
-### Release Checklist
-
-- [ ] All tests pass
-- [ ] Performance benchmarks meet targets
-- [ ] Documentation is updated
-- [ ] CHANGELOG.md is updated
-- [ ] Version number is bumped
-- [ ] Release notes are prepared
-
-## Questions?
-
-Feel free to:
-
-- Open an issue for bugs or feature requests
-- Start a discussion for questions about contributing
-- Reach out to maintainers for architectural discussions
-
-Thanks for contributing! 🚀
+Publish release candidates with the explicit `rc` tag. The source-checkout
+prepublication check rejects prereleases under `latest`. npm skips that hook
+when publishing a tarball, so always pass `--tag rc` for tested candidate tarballs.
+Publish the tested CLI tarball first, then MCP. Release acceptance does not publish
+packages or establish live provider or customer acceptance.

@@ -26,6 +26,8 @@ development/
 .claude/
 
 # Test storage and databases
+.artifacts/
+.eval-workspaces/
 test-storage/
 *.db
 *.sqlite
@@ -53,7 +55,49 @@ agents.md
 Reference_Documents/
 
 *.ps1
+!scripts/start-codex-ambiance.ps1
 *.bat
+
+# Local evaluation runs, reports, and release handoffs
+/.codex/config.toml
+/patches/ambiance-cli-*.patch
+/docs/*-2026-11-15.md
+/docs/release-prep-2026-11-16.md
+/docs/bonsai-*-comparison.md
+/docs/cli-pilot-handoff.md
+/docs/cli-runtime-migration.md
+/docs/discovery-rc-handoff.md
+/docs/evidence-attribution-baseline.md
+/docs/retrieval-and-codex-evaluation-plan.md
+/docs/retrieval-replay-results.md
+/scripts/agent-interface-choice.cjs
+/scripts/audit-budget-*.py
+/scripts/audit-coding-*
+/scripts/audit-large-*.cjs
+/scripts/audit-native-evaluation.cjs
+/scripts/bonsai-*-cases.cjs
+/scripts/*-eval-*.cjs
+/scripts/calibrate-*-evaluation.cjs
+/scripts/compare-bonsai-*.cjs
+/scripts/compare-cli-mcp.cjs
+/scripts/compare-live-embeddings.cjs
+/scripts/context-source-holdout.cjs
+/scripts/evidence-*.cjs
+/scripts/grade-*-research.cjs
+/scripts/hermes-*.py
+/scripts/pilot-*
+/scripts/prepare-budget-confirmation.py
+/scripts/prepare-*-evaluation.cjs
+/scripts/probe-*.cjs
+/scripts/render-*-evaluation*
+/scripts/retrieval-replay-*
+/scripts/run-*-evaluation.cjs
+/scripts/summarize-*-evaluation.py
+/scripts/summarize-budget-correction.py
+/scripts/verify-adapter-guards.cjs
+/scripts/verify-hybrid-explore-parity.cjs
+/scripts/verify-large-index.cjs
+/scripts/verify-native-index-content.cjs
 
 Future_Plan.md
 Future_Plan_grok.md

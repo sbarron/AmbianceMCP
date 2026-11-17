@@ -12,21 +12,10 @@
     "resolveJsonModule": true,
     "declaration": true,
     "downlevelIteration": true,
-    "types": ["node", "jest"],
+    "types": ["node"],
     "lib": ["ES2020", "DOM"] // Update lib to match target
   },
-  "include": [
-    "src/index.ts",
-    "src/cli.ts",
-    "src/tools/**/*.ts",
-    "src/compactor/**/*.ts",
-    "src/client/apiClient.ts",
-    "src/local/**/*.ts",
-    "src/utils/**/*.ts",
-    "src/core/**/*.ts",
-    "src/shared/**/*.json",
-    "tools/**/*.ts"
-  ],
+  "include": ["src/index.ts", "src/cli.ts", "src/mcp/**/*.ts"],
   "exclude": [
     "node_modules",
     "../node_modules",
