@@ -21,7 +21,12 @@ export function projectResult(raw: any, options: ProjectionOptions = {}): Record
         index = files.length;
         files.push(file);
       }
-      return [index, t.symbol, t.start ?? null, t.end ?? t.start ?? null];
+      return [
+        index,
+        t.symbol,
+        t.start ?? t.startLine ?? null,
+        t.end ?? t.endLine ?? t.start ?? t.startLine ?? null,
+      ];
     });
     return navigationSchema.parse({
       ...(options.projectPath ? { projectPath: options.projectPath } : {}),
@@ -32,17 +37,35 @@ export function projectResult(raw: any, options: ProjectionOptions = {}): Record
       files,
       locations,
       totalLocations: locations.length,
-      metadata: Object.fromEntries(
-        [
-          'filesScanned',
-          'symbolsConsidered',
-          'retrievalStrategy',
-          'semanticCandidates',
-          'moduleCoverage',
-        ]
-          .filter(key => raw.metadata?.[key] !== undefined)
-          .map(key => [key, raw.metadata[key]])
-      ),
+      metadata: {
+        ...Object.fromEntries(
+          [
+            'filesScanned',
+            'symbolsConsidered',
+            'retrievalStrategy',
+            'semanticCandidates',
+            'moduleCoverage',
+            'localProfile',
+            'model',
+            'dimensions',
+            'quantization',
+            'totalChunks',
+            'currentSourceCandidates',
+            'staleCandidatesSkipped',
+            'deferredLocations',
+          ]
+            .filter(key => raw.metadata?.[key] !== undefined)
+            .map(key => [key, raw.metadata[key]])
+        ),
+        ...(raw.metadata?.budget
+          ? {
+              runtimeBudget: {
+                ...raw.metadata.budget,
+                scope: 'cli-runtime-json-before-mcp-projection',
+              },
+            }
+          : {}),
+      },
       embeddingSync: raw.embeddingSync,
       embeddingsUsed: raw.embeddingsUsed,
     });
@@ -202,12 +225,28 @@ function sourceBlocks(content: string): string[] {
   let current: string[] | undefined;
   let fence: string | undefined;
   let hasSource = false;
+  let numberedFile = false;
   const finish = () => {
     if (current && hasSource && !fence) blocks.push(current.join('\n').trim());
     current = undefined;
     hasSource = false;
+    numberedFile = false;
   };
   for (const line of content.split('\n')) {
+    if (!fence && /^FILE .+:\d+-\d+$/.test(line)) {
+      finish();
+      current = [line];
+      numberedFile = true;
+      continue;
+    }
+    if (numberedFile) {
+      if (/^\d+: /.test(line)) {
+        current!.push(line);
+        hasSource = true;
+      } else if (!line.trim()) current!.push(line);
+      else finish();
+      continue;
+    }
     if (!fence && /^### .+\(.+:\d+(?:-\d+)?\)\s*$/.test(line)) {
       finish();
       current = [line];

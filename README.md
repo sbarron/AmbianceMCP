@@ -4,13 +4,36 @@ Give coding agents ranked code locations, numbered source excerpts, and ways to
 follow dependencies across a project. Search with issue wording, read selected
 source, and refine the next query using what the code reveals.
 
-Ambiance MCP shares its retrieval engine with Ambiance CLI. The default tools
-run locally without an LLM API key. Semantic search, AI advice, and cloud tools
-can be enabled when needed.
+Ambiance MCP shares its retrieval engine with Ambiance CLI. Local code retrieval
+works without an LLM API key. AI advice and cloud tools are optional.
 
-MCP **0.4.0-rc.1** installs CLI **0.7.0-rc.1** as its runtime. The client
-configuration below requires that MCP version on npm. To try the adapter from a
-checkout, see [building from source](CONTRIBUTING.md#building-from-source).
+## Qwen for local semantic retrieval
+
+MCP 0.4.0 defaults semantic context to **Qwen3-Embedding-0.6B plus
+BM25**. Try this profile on larger codebases when you need to find behavior
+across modules and only know how to describe the issue. Ambiance CLI uses its
+lightweight MiniLM profile by default. To opt into Qwen in a compatible CLI build, run
+`ambiance context "How are duplicate uploads handled?" --local-profile qwen3`.
+
+Connecting and listing tools do not load the encoder or build an index. The first
+semantic request uses cached local model assets; it can create or refresh an index.
+
+Qwen requires Python, PyTorch and cached model assets. The compatible CLI package
+includes setup instructions in `docs/local-quality-profile.md` and Python
+requirements in `dist/src/local/qwen-requirements.txt`. Prepare both before the
+first semantic call. The tested Windows setup used several GB of encoder-process
+memory. Each server process can load one worker and reuse it across projects.
+
+MCP retains its worker for five idle minutes by default. Set
+`AMBIANCE_QWEN_IDLE_MS` to an integer from 0 to 3600000. A value of 0 keeps the
+worker resident until shutdown.
+Set `AMBIANCE_LOCAL_PROFILE=default` for the MiniLM profile, or
+`USE_LOCAL_EMBEDDINGS=false` for deterministic context without embedding work.
+Explicit profile and idle settings take precedence over MCP defaults.
+
+MCP 0.4.0 installs CLI 0.7.0 as its retrieval runtime.
+See [building from source](CONTRIBUTING.md#building-from-source) for the
+development setup.
 
 ## Connect your MCP client
 
@@ -22,10 +45,7 @@ Ambiance server to its MCP configuration, then reconnect:
   "mcpServers": {
     "ambiance": {
       "command": "npx",
-      "args": ["-y", "@jackjackstudios/ambiance-mcp@0.4.0-rc.1"],
-      "env": {
-        "USE_LOCAL_EMBEDDINGS": "false"
-      }
+      "args": ["-y", "@jackjackstudios/ambiance-mcp@latest"]
     }
   }
 }
@@ -35,11 +55,13 @@ The CLI runtime is installed as a package dependency. Your MCP client launches
 Ambiance over stdio when it connects; a separate server terminal is unnecessary.
 Each connected client sends requests to its own registered server process.
 On Windows, clients that cannot launch `npx` directly can use `"command": "cmd"`
-with `"args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@0.4.0-rc.1"]`.
+with `"args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@latest"]`.
 
-This configuration exposes eight local tools with embeddings disabled. To check
-the connection, ask your agent to call `local_runtime_status`, then discover and
-read a function in your project and cite its source lines.
+This configuration enables Qwen for semantic context and requires the assets
+described above. To start with deterministic retrieval, add
+`"env": { "USE_LOCAL_EMBEDDINGS": "false" }` to the server configuration.
+Check the connection with `local_runtime_status`, then use `local_context`
+to retrieve evidence from your project.
 
 ## Select the project
 
@@ -180,6 +202,11 @@ retrieval and may build or refresh an index. `useEmbeddings=false` selects
 deterministic retrieval. Model setup and indexing time are separate from the
 response-token budget. Enable the `maintenance` group for index status and
 explicit create, update, or repair operations.
+
+For a repair lookup, pass `evidenceScope: "implementation"` to `local_context`
+to filter conventional tests, docs, examples, fixtures, benchmarks, and TypeScript
+declarations from the results. Omit it when you want that supporting evidence.
+Use `local_explore` with `action: "read"` to inspect a returned file and line range.
 
 ## Response contract
 

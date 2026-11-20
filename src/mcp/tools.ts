@@ -40,6 +40,9 @@ const context = {
       'Budget for curated source evidence from the shared CLI runtime, independent of maxTokens for the whole MCP response. For enhanced bundles, use contextTokens=6000 with maxTokens=16000, or contextTokens=12000 with maxTokens=32000. Index format remains pointers only.'
     ),
   taskType: formats('understand', 'debug', 'trace', 'spec', 'test'),
+  evidenceScope: formats('all', 'implementation').describe(
+    'Use implementation to exclude conventional tests, fixtures, docs, examples, benchmarks and TypeScript declarations when locating code to edit. Omit for all source and supporting files.'
+  ),
   format: formats('index', 'enhanced', 'xml', 'structured', 'compact', 'system-map'),
   useEmbeddings: bool.describe(
     'False selects deterministic retrieval without embedding setup. True enables semantic retrieval and may block on cold index creation or freshness repair; omitted follows runtime configuration.'
@@ -174,7 +177,7 @@ export const adapterTools: AdapterTool[] = [
   tool(
     'local_context',
     'context',
-    'Optional conceptual/vocabulary discovery; use local_explore for agent-directed context building. Choose format=index for pointers only, or format=enhanced for curated source excerpts. For broader cross-module work, contextTokens=6000 or 12000 controls source evidence; allow maxTokens=16000 or 32000 respectively for the complete response. Read relevant source and tests with normal host tools before editing and verifying. Prefer useEmbeddings=false for known identifiers or unknown index readiness; semantic calls may build or refresh an index. If retrieval fails, continue normal source search. Retrieve again for named evidence gaps rather than obeying a fixed one-call limit. Decode locations as [fileIndex, symbol, startLine, endLine], with files[fileIndex] relative to projectPath. Reports freshness and degradation.',
+    'Conceptual/vocabulary discovery using the configured local profile, Qwen/BM25 by default in this adapter. For a repair, use evidenceScope=implementation when looking for code to edit. If an excerpt misses the relevant branch, call local_explore with action=read and the relative file and line range, or action=discover with a focused query. Request format=enhanced for curated source evidence. contextTokens=6000 or 12000 controls source evidence; allow maxTokens=16000 or 32000 respectively for the complete response. A cold semantic request may create or refresh an index and load the local encoder. useEmbeddings=false explicitly selects deterministic retrieval without that work. If retrieval fails, continue normal source search. Decode locations as [fileIndex, symbol, startLine, endLine], with files[fileIndex] relative to projectPath. Reports freshness and degradation.',
     context
   ),
   tool(

@@ -1,2 +1,6 @@
-# Auto detect text files and perform LF normalization
+# Keep formatter-checked files consistent on Windows and Unix.
 * text=auto
+*.ts text eol=lf
+*.cjs text eol=lf
+*.md text eol=lf
+*.json text eol=lf

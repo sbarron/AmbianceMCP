@@ -34,7 +34,8 @@ test('default discovery is compact, includes deterministic context, and never ex
   });
   try {
     const { tools } = await s.client.listTools();
-    assert.equal(tools.length, 8);
+    assert.equal(tools.length, 9);
+    assert.ok(tools.some(t => t.name === 'manage_embeddings'));
     assert.ok(tools.some(t => t.name === 'local_context'));
     assert.ok(tools.every(t => t.outputSchema && t.inputSchema));
     assert.equal(calls, 0);
@@ -72,6 +73,7 @@ test('invalid input returns a structured execution error without calling the run
       {},
       { query: 'x', maxTokens: 'large' },
       { query: 'x', taskType: 'invalid' },
+      { query: 'x', evidenceScope: 'invalid' },
       { query: 'x', unknown: true },
     ]) {
       const result = await s.client.callTool({ name: 'local_context', arguments: args });
@@ -419,6 +421,36 @@ test('curated context budget and whole response budget are independent per reque
       assert.equal(result.structuredContent.data.contextBudget, requests[i].contextTokens);
       assert.equal(seen.find(args => args.query === requests[i].query).contextTokens, undefined);
     }
+  } finally {
+    await s.close();
+  }
+});
+
+test('implementation scope adds runtime path exclusions only for that lookup', async () => {
+  const received = [];
+  const s = await session(async (operation, args) => {
+    assert.equal(operation, 'context');
+    received.push(args);
+    return { content: 'source' };
+  });
+  try {
+    const inputs = [
+      { query: 'implementation', evidenceScope: 'implementation', excludePatterns: ['vendor/**'] },
+      { query: 'all', evidenceScope: 'all', excludePatterns: ['vendor/**'] },
+      { query: 'default' },
+    ];
+    for (const args of inputs) {
+      const result = await s.client.callTool({ name: 'local_context', arguments: args });
+      verify(result);
+      assert.equal(result.structuredContent.success, true);
+    }
+    assert.equal(received[0].query, 'implementation');
+    assert.equal(received[0].excludePatterns[0], 'vendor/**');
+    for (const pattern of ['tests/**', '**/__tests__/**', '*.d.ts', '**/*.d.ts', '**/*.md'])
+      assert.ok(received[0].excludePatterns.includes(pattern));
+    assert.deepEqual(received[1].excludePatterns, ['vendor/**']);
+    assert.equal(received[2].excludePatterns, undefined);
+    assert.ok(received.every(args => !Object.hasOwn(args, 'evidenceScope')));
   } finally {
     await s.close();
   }

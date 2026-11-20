@@ -12,37 +12,75 @@ import { errorResult, successResult } from './mcp/response';
 import * as path from 'path';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { resolveMcpEnvironment } from './mcp/profile';
 
 const { version } = require('../../package.json');
+const implementationExcludes = [
+  ...[
+    'test',
+    'tests',
+    '__tests__',
+    'spec',
+    'specs',
+    'docs',
+    'changelogs',
+    'examples',
+    'demo',
+    'demos',
+    'benches',
+    'benchmarks',
+    'fixtures',
+    'type-definitions',
+  ].flatMap(directory => [`${directory}/**`, `**/${directory}/**`]),
+  ...['*.d.ts', '*.d.mts', '*.d.cts', '*.spec.*', '*.test.*', '*.md', '*.mdx', '*.rst'].flatMap(
+    file => [file, `**/${file}`]
+  ),
+];
 export type RuntimeExecutor = (
   operation: RuntimeOperation,
   args: Record<string, any>,
   options?: RuntimeRequestOptions
 ) => Promise<any>;
 
-async function sharedRuntime(
-  operation: RuntimeOperation,
-  args: Record<string, any>,
-  options?: RuntimeRequestOptions
-) {
-  if (process.env.USE_LOCAL_STORAGE === 'true' && !process.env.USE_LOCAL_EMBEDDINGS) {
-    process.env.USE_LOCAL_EMBEDDINGS = 'true';
-  }
-  const runtime = await import('@jackjackstudios/ambiance-cli/runtime');
-  if (runtime.runtimeApiVersion !== 1)
-    throw new Error('Unsupported Ambiance CLI runtime API. Install the compatible CLI dependency.');
-  return runtime.executeRuntime(operation, args, options);
-}
-
 export class AmbianceMCPServer {
   private readonly server: Server;
   private readonly tools;
+  private readonly execute: RuntimeExecutor;
+  private readonly env: NodeJS.ProcessEnv;
+  private runtime?: typeof import('@jackjackstudios/ambiance-cli/runtime') & {
+    disposeRuntime?: () => Promise<void>;
+  };
 
-  constructor(
-    private readonly execute: RuntimeExecutor = sharedRuntime,
-    private readonly env: NodeJS.ProcessEnv = process.env
-  ) {
-    this.tools = selectTools(env);
+  constructor(execute?: RuntimeExecutor, env: NodeJS.ProcessEnv = process.env) {
+    this.env = resolveMcpEnvironment(env);
+    if (execute) this.execute = execute;
+    else {
+      // Startup-only process configuration. Never change the profile per request.
+      for (const key of ['AMBIANCE_LOCAL_PROFILE', 'USE_LOCAL_EMBEDDINGS', 'AMBIANCE_QWEN_IDLE_MS'])
+        if (this.env[key] !== undefined) process.env[key] = this.env[key];
+      this.execute = async (operation, args, options) => {
+        if (!this.runtime) {
+          // A local checkout can be exercised before publishing its matching CLI package.
+          const runtime = this.env.AMBIANCE_CLI_RUNTIME_PATH
+            ? require(path.resolve(this.env.AMBIANCE_CLI_RUNTIME_PATH))
+            : await import('@jackjackstudios/ambiance-cli/runtime');
+          if (runtime.runtimeApiVersion !== 1)
+            throw new Error(
+              'Unsupported Ambiance CLI runtime API. Install the compatible CLI dependency.'
+            );
+          if (
+            this.env.AMBIANCE_LOCAL_PROFILE === 'qwen3' &&
+            !runtime.runtimeCapabilities?.localRetrievalProfiles?.includes('qwen3')
+          )
+            throw new Error(
+              'The CLI runtime does not support qwen3. Install a CLI runtime with the Qwen profile, or set AMBIANCE_LOCAL_PROFILE=default for lightweight retrieval.'
+            );
+          this.runtime = runtime;
+        }
+        return this.runtime!.executeRuntime(operation, args, options);
+      };
+    }
+    this.tools = selectTools(this.env);
     this.server = new Server(
       { name: 'ambiance-mcp', version },
       {
@@ -90,7 +128,7 @@ export class AmbianceMCPServer {
       }
       let onAbort: (() => void) | undefined;
       try {
-        const { contextTokens, ...runtimeArgs } = args;
+        const { contextTokens, evidenceScope, ...runtimeArgs } = args;
         const usesWorkspace =
           tool.group !== 'cloud' &&
           !(
@@ -145,6 +183,10 @@ export class AmbianceMCPServer {
         });
         if (tool.operation === 'context' && contextTokens !== undefined)
           runtimeArgs.maxTokens = contextTokens;
+        if (tool.operation === 'context' && evidenceScope === 'implementation')
+          runtimeArgs.excludePatterns = [
+            ...new Set([...(runtimeArgs.excludePatterns ?? []), ...implementationExcludes]),
+          ];
         if (tool.operation === 'explore') runtimeArgs.maxEncodedChars = responseBudget * 4 - 1024;
         const result = await Promise.race([
           this.execute(tool.operation, runtimeArgs, { signal: extra.signal }),
@@ -202,7 +244,11 @@ export class AmbianceMCPServer {
     await this.connect(new StdioServerTransport());
   }
   async close(): Promise<void> {
-    await this.server.close();
+    try {
+      await this.server.close();
+    } finally {
+      await this.runtime?.disposeRuntime?.();
+    }
   }
 }
 

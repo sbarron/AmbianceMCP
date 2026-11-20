@@ -27,6 +27,13 @@ For a local MCP client configuration, replace the published `npx` command in
 the [README](README.md) with `node` and the absolute path to
 `AmbianceMCP/dist/src/cli.js` in `args`.
 
+When developing before the matching CLI is published, build the adjacent CLI
+checkout and set `AMBIANCE_CLI_RUNTIME_PATH` to its absolute
+`dist/src/runtime/api.js` path in the server environment. This explicit development
+override is used lazily and checks the same runtime API and Qwen capability as the
+installed dependency. Do not publish the Qwen-default adapter with the older CLI
+dependency still pinned; package acceptance must use the matching runtime.
+
 ## Testing with Codex
 
 From this checkout, launch the locally built server with:
@@ -35,9 +42,13 @@ From this checkout, launch the locally built server with:
 .\scripts\start-codex-ambiance.ps1
 ```
 
-The launcher selects the local build for that Codex session with embeddings
-disabled. Use `/mcp` to inspect the connection. From another worktree, invoke
-the launcher by its absolute path; the caller's directory remains the project.
+The launcher selects the local MCP build for that Codex session. It uses
+`AMBIANCE_CLI_RUNTIME_PATH` when set, then the adjacent built AmbianceCLI
+checkout when available. Otherwise the adapter loads its package dependency.
+Qwen/BM25 is the default. Set `USE_LOCAL_EMBEDDINGS=false` in the calling shell
+to test deterministic context. Use `/mcp` to inspect the connection. From
+another worktree, invoke the launcher by its absolute path to keep the caller's
+directory as the project.
 
 To enable adviser tools in PowerShell 7, supply a key if it is not already set,
 then select the model and reasoning effort:
