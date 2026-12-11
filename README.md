@@ -9,7 +9,7 @@ works without an LLM API key. AI advice and cloud tools are optional.
 
 ## Qwen for local semantic retrieval
 
-MCP 0.4.0 defaults semantic context to **Qwen3-Embedding-0.6B plus
+MCP defaults semantic context to **Qwen3-Embedding-0.6B plus
 BM25**. Try this profile on larger codebases when you need to find behavior
 across modules and only know how to describe the issue. Ambiance CLI uses its
 lightweight MiniLM profile by default. To opt into Qwen in a compatible CLI build, run
@@ -31,7 +31,7 @@ Set `AMBIANCE_LOCAL_PROFILE=default` for the MiniLM profile, or
 `USE_LOCAL_EMBEDDINGS=false` for deterministic context without embedding work.
 Explicit profile and idle settings take precedence over MCP defaults.
 
-MCP 0.4.0 installs CLI 0.7.0 as its retrieval runtime.
+MCP 0.5.0-rc.1 pins CLI 0.8.0-rc.1 as its retrieval runtime. On Node 22.12 and newer, Ambiance Vector 0.5.0 searches existing compatible Qwen indexes. Older supported Node versions use the previous scorer. Set `AMBIANCE_QWEN_SEARCH=legacy` and restart MCP to select that scorer explicitly. Set `AMBIANCE_QWEN_REFILL=1` to try the optional change to source packing.
 See [building from source](CONTRIBUTING.md#building-from-source) for the
 development setup.
 
