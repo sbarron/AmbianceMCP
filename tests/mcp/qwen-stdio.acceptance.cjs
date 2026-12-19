@@ -57,7 +57,7 @@ test('Qwen through stdio preserves filtered, current evidence and reports the ac
         "';\n  return 'accepted';\n}\n"
     );
   const query = 'dispatchParcel';
-  const backend = process.env.AMBIANCE_QWEN_SEARCH || 'legacy';
+  const backend = process.env.AMBIANCE_QWEN_SEARCH || 'vector';
   const client = new Client({ name: 'qwen-stdio', version: '1' });
   const env = {
     ...process.env,

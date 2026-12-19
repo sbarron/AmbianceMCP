@@ -31,9 +31,8 @@ Set `AMBIANCE_LOCAL_PROFILE=default` for the MiniLM profile, or
 `USE_LOCAL_EMBEDDINGS=false` for deterministic context without embedding work.
 Explicit profile and idle settings take precedence over MCP defaults.
 
-MCP 0.5.0-rc.4 pins CLI 0.8.0-rc.4. The Qwen profile retains the original scorer by default.
-On Node 22.12 or later, set `AMBIANCE_QWEN_SEARCH=vector` and restart MCP to use
-Ambiance Vector 0.5.0 with compatible existing indexes. Older Node 22 versions
+MCP 0.5.0-rc.5 pins CLI 0.8.0-rc.5. The Qwen profile now uses Ambiance Vector 0.5.0
+by default on Node 22.12 or later with compatible existing indexes. Older Node 22 versions
 and installations missing the optional dependency use the original scorer.
 Check `data.metadata.searchBackend` in a semantic response. Set
 `AMBIANCE_QWEN_SEARCH=legacy` and restart to roll back.

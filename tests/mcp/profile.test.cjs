@@ -14,7 +14,7 @@ test('MCP defaults to Qwen, embeddings enabled and five-minute idle residency wi
     AMBIANCE_LOCAL_PROFILE: 'qwen3',
     USE_LOCAL_EMBEDDINGS: 'true',
     AMBIANCE_QWEN_IDLE_MS: '300000',
-    AMBIANCE_QWEN_SEARCH: 'legacy',
+    AMBIANCE_QWEN_SEARCH: 'vector',
   });
   assert.deepEqual(input, {});
   for (const choice of ['bounded', 'vector', 'legacy']) {
