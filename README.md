@@ -31,7 +31,18 @@ Set `AMBIANCE_LOCAL_PROFILE=default` for the MiniLM profile, or
 `USE_LOCAL_EMBEDDINGS=false` for deterministic context without embedding work.
 Explicit profile and idle settings take precedence over MCP defaults.
 
-MCP 0.5.0-rc.1 pins CLI 0.8.0-rc.1 as its retrieval runtime. On Node 22.12 and newer, Ambiance Vector 0.5.0 searches existing compatible Qwen indexes. Older supported Node versions use the previous scorer. Set `AMBIANCE_QWEN_SEARCH=legacy` and restart MCP to select that scorer explicitly. Set `AMBIANCE_QWEN_REFILL=1` to try the optional change to source packing.
+MCP 0.5.0-rc.4 pins CLI 0.8.0-rc.4. The Qwen profile retains the original scorer by default.
+On Node 22.12 or later, set `AMBIANCE_QWEN_SEARCH=vector` and restart MCP to use
+Ambiance Vector 0.5.0 with compatible existing indexes. Older Node 22 versions
+and installations missing the optional dependency use the original scorer.
+Check `data.metadata.searchBackend` in a semantic response. Set
+`AMBIANCE_QWEN_SEARCH=legacy` and restart to roll back.
+The Qwen worker can reuse up to 64 exact query vectors in memory. Local context
+still checks disk on every indexed lookup. Set `AMBIANCE_QWEN_QUERY_CACHE=0`
+to disable reuse or `AMBIANCE_QWEN_OVERLAP=0` to run the scan and encoding
+in sequence, then restart MCP. CPU query encoding uses four threads by default.
+Set `AMBIANCE_QWEN_QUERY_THREADS` to an integer from 1 to 16 to tune it for
+your machine. This leaves document indexing and CUDA unchanged.
 See [building from source](CONTRIBUTING.md#building-from-source) for the
 development setup.
 
@@ -79,6 +90,57 @@ Replace `/absolute/path/to/repo` in the examples with your project directory.
 Windows paths are supported; escape backslashes inside JSON strings.
 
 ## Tools
+
+With the matching CLI runtime, `local_context` and `local_explore` discovery accept
+`queryMode` set to `auto` (default) or `verbatim`. Ask “Where is parseBody defined?”
+to target the identifier. Use `verbatim` to keep the original ranking. The CLI
+prepares each request once. The adapter preserves the question, scope and budget.
+Literal search, read and follow keep their existing behavior.
+
+For issue localization, give `local_explore` a `discover` request with the
+symptom and any distinctive terms from the report. The paired CLI runtime
+can rank distinct files in Python scopes and return a representative location
+in each. JavaScript and TypeScript scopes retain symbol ranking. Follow
+the returned references to verify the cause. No new tool or schema is required.
+For a clear lexical lead the paired CLI can also return a suggested
+`nextAction`. When its action is `read`, pass the action and reference to
+`local_explore` with the same project path to inspect the first location.
+You can still choose another target or stop after discovery.
+
+With the paired CLI runtime, `local_explore` can rank and inspect a single
+query in one call. For example, use these arguments with your project path.
+
+```json
+{
+  "projectPath": "/path/to/project",
+  "action": "inspect",
+  "query": "Search for failed invoice validation",
+  "maxTargets": 1,
+  "maxLines": 12,
+  "maxTokens": 1000
+}
+```
+
+Check `data.evidence` in rank order. The default is one result (1–5) and up
+to 12 whole lines per result (1–30). A shared budget can reduce the excerpt
+or defer it if even the matching line will not fit. A partial excerpt keeps a
+reference to the full target. Pass that `ref` to `read` on the same project
+when needed. After an edit, repeat inspection to refresh stale references.
+Use `discover` for multiple questions or to avoid returning source.
+
+If a fresh single-target lexical inspection returns `hasAlternative: true`
+and the first excerpt gives no usable answer, you can call `local_explore`
+again with the same project path and `{"action":"alternative","ref":"<first evidence ref>"}`.
+The paired CLI runtime returns at most one additional excerpt, up to six
+complete lines with an estimated budget capped at 650 tokens. A successful
+second read consumes the option. The caller makes this decision. No model
+is invoked by the tool, and no second request is made automatically.
+
+For Python issues in scopes without JS or TS, the paired CLI runtime ranks
+short passages in each selected file. The preview can land in a different
+function from the first keyword match. Omit `maxLines` to trim surrounding
+paragraphs in long bodies. A direct symbol lookup still starts at the
+declaration.
 
 Use `local_explore` to build context incrementally. `discover` ranks ordinary issue
 words with lexical retrieval; opt-in `mode: "hybrid"` uses a ready local semantic

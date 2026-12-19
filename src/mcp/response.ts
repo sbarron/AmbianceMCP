@@ -43,6 +43,7 @@ export function projectResult(raw: any, options: ProjectionOptions = {}): Record
             'filesScanned',
             'symbolsConsidered',
             'retrievalStrategy',
+            'searchBackend',
             'semanticCandidates',
             'moduleCoverage',
             'localProfile',

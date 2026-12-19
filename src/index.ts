@@ -56,7 +56,12 @@ export class AmbianceMCPServer {
     if (execute) this.execute = execute;
     else {
       // Startup-only process configuration. Never change the profile per request.
-      for (const key of ['AMBIANCE_LOCAL_PROFILE', 'USE_LOCAL_EMBEDDINGS', 'AMBIANCE_QWEN_IDLE_MS'])
+      for (const key of [
+        'AMBIANCE_LOCAL_PROFILE',
+        'USE_LOCAL_EMBEDDINGS',
+        'AMBIANCE_QWEN_IDLE_MS',
+        'AMBIANCE_QWEN_SEARCH',
+      ])
         if (this.env[key] !== undefined) process.env[key] = this.env[key];
       this.execute = async (operation, args, options) => {
         if (!this.runtime) {

@@ -21,6 +21,8 @@ test('real exploration handles framing automatically and never truncates source'
   await Promise.all([server.connect(a), client.connect(b)]);
   try {
     const tools = await client.listTools();
+    const schema = tools.tools.find(t => t.name === 'local_explore').inputSchema;
+    assert.ok(schema.properties.action.enum.includes('alternative'));
     assert.equal(
       tools.tools.find(t => t.name === 'local_explore').annotations.idempotentHint,
       false

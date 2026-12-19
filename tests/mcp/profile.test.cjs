@@ -14,8 +14,13 @@ test('MCP defaults to Qwen, embeddings enabled and five-minute idle residency wi
     AMBIANCE_LOCAL_PROFILE: 'qwen3',
     USE_LOCAL_EMBEDDINGS: 'true',
     AMBIANCE_QWEN_IDLE_MS: '300000',
+    AMBIANCE_QWEN_SEARCH: 'legacy',
   });
   assert.deepEqual(input, {});
+  for (const choice of ['bounded', 'vector', 'legacy']) {
+    const env = resolveMcpEnvironment({ AMBIANCE_QWEN_SEARCH: choice });
+    assert.equal(env.AMBIANCE_QWEN_SEARCH, choice);
+  }
 });
 test('explicit lightweight mode and disabled embeddings are retained', () => {
   assert.deepEqual(resolveMcpEnvironment({ AMBIANCE_LOCAL_PROFILE: 'default' }), {

@@ -1,6 +1,6 @@
 {
   "name": "@jackjackstudios/ambiance-mcp",
-  "version": "0.5.0-rc.1",
+  "version": "0.5.0-rc.4",
   "description": "Thin MCP interface to the Ambiance CLI project-intelligence runtime",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -56,7 +56,7 @@
     "publish:alpha": "npm run check && npm publish --tag alpha"
   },
   "dependencies": {
-    "@jackjackstudios/ambiance-cli": "0.8.0-rc.1",
+    "@jackjackstudios/ambiance-cli": "0.8.0-rc.4",
     "@modelcontextprotocol/sdk": "^1.17.3",
     "zod": "^3.25.76",
     "zod-to-json-schema": "^3.24.6"

@@ -21,6 +21,12 @@ const common = {
 const exclusions = z.array(z.string()).optional();
 const context = {
   query: z.string().trim().min(1),
+  queryMode: z
+    .enum(['auto', 'verbatim'])
+    .optional()
+    .describe(
+      'Auto focuses explicit symbol lookups and preserves contextual questions. Verbatim disables symbol preparation.'
+    ),
   maxTokens: z
     .number()
     .int()
@@ -129,9 +135,20 @@ export const adapterTools: AdapterTool[] = [
   tool(
     'local_explore',
     'explore',
-    'Explore under your direction. discover ranks issue words across source, identifiers and paths (lexical by default; mode=hybrid uses a ready local semantic index and reports fallback). search retains literal matching. Use query or queries for discovery; results contain ranked targets with match reasons and reusable refs. read accepts ref, selected targetIds, a file/symbol/range, or selections for a batch; follow accepts ref or sessionId and targetIds. Example: discover {query:"cancel upload retry"}; select the retry handler rather than a UI label, then read {ref:"<returned ref>"}. If its source calls abortUpload, discover {query:"abortUpload"} and read both relevant adapters with selections:[{ref:"<first ref>"},{ref:"<second ref>"}], checking which the caller imports. A literal search for "cancel upload retry" may return no matches; retry the same words with discover. A known entry point found by native search can be read directly with filePath and symbol. Choose next hops from evidence and stop when grounded, including after one or zero calls. Static links are candidates, not proven execution edges. Re-search after edits. maxTokens bounds the shared JSON evidence payload; transport allowance is automatic. Do not pass contextTokens or useEmbeddings.',
+    'Explore under your direction. inspect takes one query and returns ranked source directly in evidence (default top 1, up to 12 lines each, maxTargets 1-5 and maxLines 1-30). Use its ref with read for the full target. discover ranks issue words across source, identifiers and paths (lexical by default; mode=hybrid uses a ready local semantic index and reports fallback). search retains literal matching. Use query or queries for discovery; results contain ranked targets with match reasons and reusable refs. read accepts ref, selected targetIds, a file/symbol/range, or selections for a batch; follow accepts ref or sessionId and targetIds. Example: discover {query:"cancel upload retry"}; select the retry handler rather than a UI label, then read {ref:"<returned ref>"}. If its source calls abortUpload, discover {query:"abortUpload"} and read both relevant adapters with selections:[{ref:"<first ref>"},{ref:"<second ref>"}], checking which the caller imports. A literal search for "cancel upload retry" may return no matches; retry the same words with discover. A known entry point found by native search can be read directly with filePath and symbol. Choose next hops from evidence and stop when grounded, including after one or zero calls. Static links are candidates, not proven execution edges. Re-search after edits. maxTokens bounds the shared JSON evidence payload; transport allowance is automatic. Do not pass contextTokens or useEmbeddings.',
     {
-      action: z.enum(['search', 'discover', 'read', 'follow', 'status']).default('search'),
+      action: z
+        .enum(['search', 'discover', 'inspect', 'alternative', 'read', 'follow', 'status'])
+        .default('search'),
+      maxLines: count(30).describe(
+        'Inspect defaults to 12 lines. If you abstain and hasAlternative is true, use action=alternative with the original ref once (1-6 lines, maxTokens capped at 650).'
+      ),
+      queryMode: z
+        .enum(['auto', 'verbatim'])
+        .optional()
+        .describe(
+          'Discover and inspect. Auto focuses explicit symbol lookups. Literal search and reads are unchanged.'
+        ),
       scope: optionalText.describe(
         'Optional relative file/directory restriction for search or lexical references; narrow it after finding the relevant subsystem.'
       ),

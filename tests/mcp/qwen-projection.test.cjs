@@ -11,6 +11,7 @@ const bundle = () => ({
   jumpTargets: [{ file: 'src/dispatch.ts', symbol: 'dispatchParcel', startLine: 2, endLine: 3 }],
   metadata: {
     localProfile: 'qwen3',
+    searchBackend: 'vector',
     model: 'Qwen/Qwen3-Embedding-0.6B',
     dimensions: 512,
     quantization: 'turbo4',
@@ -22,6 +23,7 @@ test('Qwen coordinates and profile are preserved without mislabelling the runtim
   const projected = projectResult(bundle(), { format: 'enhanced' });
   assert.deepEqual(projected.locations, [[0, 'dispatchParcel', 2, 3]]);
   assert.equal(projected.metadata.localProfile, 'qwen3');
+  assert.equal(projected.metadata.searchBackend, 'vector');
   assert.equal(projected.metadata.runtimeBudget.scope, 'cli-runtime-json-before-mcp-projection');
   assert.equal(projected.metadata.runtimeBudget.usedTokens, 700);
   assert.equal(projected.metadata.budget, undefined);

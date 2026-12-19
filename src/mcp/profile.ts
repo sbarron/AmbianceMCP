@@ -9,5 +9,6 @@ export function resolveMcpEnvironment(input: NodeJS.ProcessEnv): NodeJS.ProcessE
   if (env.USE_LOCAL_EMBEDDINGS === undefined) env.USE_LOCAL_EMBEDDINGS = 'true';
   if (env.AMBIANCE_LOCAL_PROFILE === 'qwen3' && env.AMBIANCE_QWEN_IDLE_MS === undefined)
     env.AMBIANCE_QWEN_IDLE_MS = '300000';
+  if (env.AMBIANCE_LOCAL_PROFILE === 'qwen3') env.AMBIANCE_QWEN_SEARCH ??= 'legacy';
   return env;
 }
