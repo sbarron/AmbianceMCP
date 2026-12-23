@@ -1,6 +1,6 @@
 {
   "name": "@jackjackstudios/ambiance-mcp",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "description": "Thin MCP interface to the Ambiance CLI project-intelligence runtime",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -42,13 +42,14 @@
     "build": "tsc --project tsconfig.json",
     "clean": "rimraf dist",
     "prebuild": "npm run clean",
-    "prepack": "npm run build",
+    "verify:runtime": "node scripts/verify-cli-runtime.cjs",
+    "prepack": "npm run verify:runtime && npm run build",
     "lint": "eslint src/index.ts src/cli.ts src/mcp/ --ext .ts",
     "lint:fix": "npm run lint -- --fix",
     "format": "prettier --write src/index.ts src/cli.ts \"src/mcp/**/*.ts\" \"tests/mcp/*.cjs\" scripts/release-acceptance.cjs scripts/check-release-tag.cjs package.json README.md CONTRIBUTING.md",
     "format:check": "prettier --check src/index.ts src/cli.ts \"src/mcp/**/*.ts\" \"tests/mcp/*.cjs\" scripts/release-acceptance.cjs scripts/check-release-tag.cjs package.json README.md CONTRIBUTING.md",
     "check": "npm run lint && npm run format:check && npm test",
-    "test": "npm run build && node --test tests/mcp/*.test.cjs",
+    "test": "npm run verify:runtime && npm run build && node --test --test-concurrency=1 tests/mcp/*.test.cjs",
     "test:release": "npm run build && node scripts/release-acceptance.cjs",
     "prepublishOnly": "node scripts/check-release-tag.cjs",
     "publish:latest": "npm run check && npm publish",
@@ -56,10 +57,9 @@
     "publish:alpha": "npm run check && npm publish --tag alpha"
   },
   "dependencies": {
-    "@jackjackstudios/ambiance-cli": "0.7.0",
-    "@modelcontextprotocol/sdk": "^1.17.3",
-    "zod": "^3.25.76",
-    "zod-to-json-schema": "^3.24.6"
+    "@jackjackstudios/ambiance-cli": "0.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.33.0",
@@ -81,6 +81,7 @@
     "dist/src/cli.d.ts",
     "dist/src/mcp/*.js",
     "dist/src/mcp/*.d.ts",
+    "docs/local-graphs.md",
     "README.md",
     "CONTRIBUTING.md",
     "LICENSE"

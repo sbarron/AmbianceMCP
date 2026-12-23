@@ -106,3 +106,12 @@ Reference_Documents/
 Reference_Documents/API_ENDPOINTS_REFERENCE.md
 Reference_Documents/future.md
 
+# Local runtime state, test output and release archives
+.ambiance/
+__pycache__/
+*.py[co]
+/debug.log
+/jest-results.json
+coverage/
+*.tgz
+/docs/research/*.zip

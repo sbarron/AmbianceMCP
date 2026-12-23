@@ -7,9 +7,71 @@ source, and refine the next query using what the code reveals.
 Ambiance MCP shares its retrieval engine with Ambiance CLI. Local code retrieval
 works without an LLM API key. AI advice and cloud tools are optional.
 
+## What's new in 0.6.0
+
+MCP 0.6.0 installs Ambiance CLI 0.9.0 automatically. The server uses that
+runtime for local graphs, bounded exploration and edit previews. No separate
+CLI installation or runtime path override is needed.
+
+To get started, [connect your MCP client](#connect-your-mcp-client). For local
+graph navigation without embeddings, set `USE_LOCAL_EMBEDDINGS=false` in the
+server environment and run this once from your project's root:
+
+```bash
+npx -y @jackjackstudios/ambiance-cli@0.9.0 graph build --project-path . --json
+```
+
+After changing files, repeat the command with `graph sync`. Use the same
+project path and Ambiance home for the CLI and MCP server.
+
+## Local graph navigation
+
+Pass a fresh `harnessId` to `local_explore` for each bounded task and reuse it for follow-ups. For example,
+`{"action":"search","queries":["startUpload","cancelUpload"],"harnessId":"repair-153"}`
+looks up both literals and automatically reads matching source within the response
+budget. Batch missing regions with `action: "read"` and `selections`.
+`alreadyDelivered` points to unchanged excerpts from earlier calls.
+Check `harness.remaining` and `harness.guidance`. Fixed P0 defaults to six
+calls. Keep `projectPath` fixed and use the returned
+refs or `sessionId` for individual sources. Omit `harnessId` for ordinary
+exploration.
+
+Set `harnessMode` on the first `local_explore` request. For example,
+`{"harnessId":"repair-154","harnessMode":"adaptive","action":"read","filePath":"src/upload.ts","startLine":1,"endLine":120}`.
+The policy stays with the task, even across CLI and MCP calls. Use `fixed`
+for P0, or `range` to clip the end of a valid direct file read at EOF.
+`rangeRecoveries` lists the selection index, requested end and actual end.
+`adaptive` includes range recovery and guidance for incomplete results. A
+new gap on call five or six can unlock one extra call capped at 2,000
+estimated tokens. Adaptive responses share a task ceiling of 24,000
+estimated tokens. Stop when grounded or when `harness.exhausted` is true.
+
+Use `"harnessMode":"assist"`
+on a fresh task to keep the six-call fixed budget. Source responses can
+include a short file list and `evidence[].editAnchor` with a unique line
+when space permits. Confirm that the suggested line is relevant.
+Two read-only `local_explore` actions also work independently of the
+harness, graph and embeddings.
+
+- `{"action":"inventory","scope":"src","query":"upload","maxTargets":12}`
+  lists eligible paths containing a case-insensitive fragment. Pass
+  `inventory.nextOffset` as `offset` for the next page until null. Check
+  `metadata.discoveryLimited` for a truncated scan.
+- `{"action":"prepareEdit","edits":[{"filePath":"src/queue.ts","old":"maxRetries = 2","new":"maxRetries = 3"}]}`
+  previews 1–10 exact, non-overlapping replacements. To extract unique
+  source text, pass inclusive `startLine` and `endLine` instead of `old`
+  and omit `new`. Reuse the returned file `hash` as `expectedHash` to
+  reject stale text. `ready` indicates a complete validated preview.
+  Check `lineEnding` on the returned source. Reads preserve CRLF, LF and mixed
+  line endings. For a uniform file, the preview aligns both sides of the
+  replacement to its convention. Mixed files require literal matches.
+  Apply the reviewed `old` and `new` strings verbatim in your editor and run the project tests.
+
+With a built graph, try `local_explore` with `{"action":"discover","mode":"auto","query":"Where is createSession defined?"}`. The [local setup guide](docs/local-graphs.md) covers source queries, reusable references, dependency traversal and optional semantic retrieval.
+
 ## Qwen for local semantic retrieval
 
-MCP 0.4.0 defaults semantic context to **Qwen3-Embedding-0.6B plus
+MCP 0.6.0 defaults semantic context to **Qwen3-Embedding-0.6B plus
 BM25**. Try this profile on larger codebases when you need to find behavior
 across modules and only know how to describe the issue. Ambiance CLI uses its
 lightweight MiniLM profile by default. To opt into Qwen in a compatible CLI build, run
@@ -31,10 +93,6 @@ Set `AMBIANCE_LOCAL_PROFILE=default` for the MiniLM profile, or
 `USE_LOCAL_EMBEDDINGS=false` for deterministic context without embedding work.
 Explicit profile and idle settings take precedence over MCP defaults.
 
-MCP 0.4.0 installs CLI 0.7.0 as its retrieval runtime.
-See [building from source](CONTRIBUTING.md#building-from-source) for the
-development setup.
-
 ## Connect your MCP client
 
 Requires **Node.js 22 or newer**, with npm/npx available to your client. Add an
@@ -45,7 +103,7 @@ Ambiance server to its MCP configuration, then reconnect:
   "mcpServers": {
     "ambiance": {
       "command": "npx",
-      "args": ["-y", "@jackjackstudios/ambiance-mcp@latest"]
+      "args": ["-y", "@jackjackstudios/ambiance-mcp@0.6.0"]
     }
   }
 }
@@ -55,7 +113,9 @@ The CLI runtime is installed as a package dependency. Your MCP client launches
 Ambiance over stdio when it connects; a separate server terminal is unnecessary.
 Each connected client sends requests to its own registered server process.
 On Windows, clients that cannot launch `npx` directly can use `"command": "cmd"`
-with `"args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@latest"]`.
+with `"args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@0.6.0"]`.
+Use `@latest` in place of `@0.6.0` to follow stable releases. See
+[building from source](CONTRIBUTING.md#building-from-source) for development.
 
 This configuration enables Qwen for semantic context and requires the assets
 described above. To start with deterministic retrieval, add
@@ -88,6 +148,53 @@ a returned `ref` into `read` or `follow`. Batch discovery with `queries` and rea
 with `selections`, under one response budget. Scope searches to a file or folder.
 The host agent chooses each hop and verifies behavior. Direct reads and normal
 source tools are also available; no exploration or context call is mandatory.
+
+For a repair, start with the issue title or a short description of the failure.
+`evidenceScope: "implementation"` on `discover`
+filters common tests, fixtures, declarations, docs and examples before ranking
+both lexical and semantic candidates. It combines with `scope`. Omit it on the
+next lookup to check tests or supporting evidence. The result reports the
+requested scope in `metadata.evidenceScope`.
+
+Hybrid discovery uses the selected profile's ready index, including the Qwen
+query encoder when Qwen is selected. Check `effectiveMode`, `indexStatus` and
+`indexReason` for fallback. The signed-in host can inspect results and choose
+follow-up reads without enabling the separate API-funded adviser.
+
+### Optional evidence for the host AI
+
+Call `local_explore` with one question. For example,
+
+```json
+{
+  "action": "evidence",
+  "query": "Which repairs exceeded the original estimate?",
+  "scope": "reports",
+  "maxTokens": 4000
+}
+```
+
+The response includes ranked source excerpts, file hashes, line ranges and
+recognized headings, dates, units and table headers. Use extracted text or
+Markdown for PDFs. Pass an excerpt's `ref` to `{"action":"read","ref":"..."}`
+to expand the enclosing section or symbol. If it exceeds the budget, specify
+`startLine` and `endLine` inside that parent. For code, follow with
+`{"action":"follow","ref":"...","relation":"definition","query":"MAX_FILE_BYTES"}`
+or `relation: "dependencies"`. Read the relevant result in `targets` or `known`.
+Keep the same project for every hop and budget each call.
+
+BM25 runs without embeddings. The optional local Ettin reranker requires
+`AMBIANCE_ETTIN_PYTHON` and `AMBIANCE_ETTIN_MODEL_DIR` in the server environment.
+Use absolute paths to the interpreter and the full pinned 32M checkpoint described
+in the CLI README. Request `reranker: "bm25"` to skip inference or
+`reranker: "ettin"` to require it. Check `metadata.retrieval` for the applied method.
+For a local build, set `AMBIANCE_CLI_RUNTIME_PATH` to the absolute path to the
+matching CLI's `dist/src/runtime/api.js`. An older runtime reports a compatibility
+error. The host handles reasoning with its own supported connection. Ambiance
+does not need the host's credentials. The host can send returned excerpts to its
+provider, so use a workspace and host appropriate for the source material.
+
+### Discovery example
 
 For a project with upload cancellation, call `local_explore` to discover candidates:
 

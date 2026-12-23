@@ -38,9 +38,73 @@ test('default discovery is compact, includes deterministic context, and never ex
     assert.ok(tools.some(t => t.name === 'manage_embeddings'));
     assert.ok(tools.some(t => t.name === 'local_context'));
     assert.ok(tools.every(t => t.outputSchema && t.inputSchema));
+    const schema = tools.find(t => t.name === 'local_explore').inputSchema;
+    // The input schema must permit callers to omit defaulted fields.
+    assert.equal(schema.additionalProperties, false);
+    assert.ok(!schema.required?.includes('maxTokens'));
+    assert.ok(!schema.required?.includes('action'));
+    assert.equal(schema.properties.action.default, 'search');
+    assert.equal(schema.properties.maxTokens.default, 6000);
+    assert.deepEqual(schema.properties.harnessMode.enum, ['fixed', 'range', 'adaptive', 'assist']);
     assert.equal(calls, 0);
   } finally {
     await s.close();
+  }
+});
+
+test('legacy task runtimes keep fixed P0 and reject explicit v2 modes', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ambiance-v1-'));
+  const runtime = path.join(root, 'runtime.cjs');
+  fs.writeFileSync(
+    runtime,
+    `
+    exports.runtimeApiVersion = 1;
+    exports.runtimeCapabilities = { explorationHarness: 1 };
+    exports.executeRuntime = async () => ({ success: true, harness: { remaining: 5 } });
+  `
+  );
+  const env = { ...process.env };
+  const s = await session(undefined, {
+    AMBIANCE_CLI_RUNTIME_PATH: runtime,
+    AMBIANCE_LOCAL_PROFILE: 'default',
+    USE_LOCAL_EMBEDDINGS: 'false',
+  });
+  t.after(async () => {
+    await s.close();
+    for (const key of ['AMBIANCE_LOCAL_PROFILE', 'USE_LOCAL_EMBEDDINGS', 'AMBIANCE_QWEN_IDLE_MS']) {
+      if (env[key] === undefined) delete process.env[key];
+      else process.env[key] = env[key];
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const call = extra =>
+    s.client.callTool({
+      name: 'local_explore',
+      arguments: {
+        projectPath: root,
+        action: 'search',
+        query: 'apple',
+        harnessId: 'task',
+        ...extra,
+      },
+    });
+  const fixed = await call({});
+  assert.ok(!fixed.isError, fixed.content[0].text);
+  assert.equal(fixed.structuredContent.data.harness.remaining, 5);
+  for (const harnessMode of ['fixed', 'range', 'adaptive']) {
+    const r = await call({ harnessMode });
+    assert.ok(r.isError);
+    assert.match(r.structuredContent.error.message, /harness v2/);
+  }
+  assert.ok((await call({ harnessMode: 'unlimited' })).isError);
+  for (const extra of [
+    { harnessMode: 'assist' },
+    { action: 'inventory' },
+    { action: 'prepareEdit' },
+  ]) {
+    const r = await call(extra);
+    assert.ok(r.isError);
+    assert.match(r.structuredContent.error.message, /editAssistance v1/);
   }
 });
 
@@ -421,6 +485,102 @@ test('curated context budget and whole response budget are independent per reque
       assert.equal(result.structuredContent.data.contextBudget, requests[i].contextTokens);
       assert.equal(seen.find(args => args.query === requests[i].query).contextTokens, undefined);
     }
+  } finally {
+    await s.close();
+  }
+});
+
+test('discovery forwards implementation scope and rejects clients or runtimes that ignore it', async () => {
+  const calls = [];
+  const s = await session(async (operation, args) => {
+    assert.equal(operation, 'explore');
+    calls.push(args);
+    return {
+      kind: 'exploration',
+      targets: [],
+      metadata: args.query === 'legacy' ? {} : { evidenceScope: args.evidenceScope },
+    };
+  });
+  try {
+    const discover = { action: 'discover', query: 'map update', evidenceScope: 'implementation' };
+    const call = args => s.client.callTool({ name: 'local_explore', arguments: args });
+    const success = await call(discover);
+    assert.equal(success.structuredContent.success, true);
+    assert.equal(calls[0].evidenceScope, 'implementation');
+    assert.equal(calls[0].excludePatterns, undefined);
+    const legacy = await call({ ...discover, query: 'legacy' });
+    assert.equal(legacy.isError, true);
+    assert.match(legacy.structuredContent.error.message, /did not apply implementation scope/);
+    for (const args of [
+      { ...discover, action: 'search' },
+      { ...discover, evidenceScope: 'invalid' },
+    ]) {
+      const invalid = await call(args);
+      assert.equal(invalid.structuredContent.error.code, 'INVALID_ARGUMENTS');
+    }
+    assert.equal(calls.length, 2);
+  } finally {
+    await s.close();
+  }
+});
+
+test('structured evidence and definition lookups use the existing exploration transport', async () => {
+  const calls = [];
+  const s = await session(async (operation, args) => {
+    assert.equal(operation, 'explore');
+    calls.push(args);
+    return {
+      success: true,
+      metadata: { evidenceScope: args.evidenceScope },
+      evidence: [
+        {
+          ref: 'e1.test',
+          content: 'first',
+          context: [{ line: 1, kind: 'period', text: 'FY 2026' }],
+        },
+      ],
+    };
+  });
+  const call = args => s.client.callTool({ name: 'local_explore', arguments: args });
+  try {
+    const { tools } = await s.client.listTools();
+    const props = tools.find(t => t.name === 'local_explore').inputSchema.properties;
+    assert.ok(props.action.enum.includes('evidence'));
+    assert.ok(props.relation.enum.includes('definition'));
+    const args = {
+      action: 'evidence',
+      query: 'q'.repeat(347),
+      scope: 'src',
+      reranker: 'ettin',
+      evidenceScope: 'implementation',
+      maxTokens: 500,
+    };
+    const packet = await call(args);
+    verify(packet, 3024);
+    assert.equal(packet.structuredContent.data.evidence[0].context[0].text, 'FY 2026');
+    assert.equal(calls[0].reranker, 'ettin');
+    assert.equal(calls[0].scope, 'src');
+    assert.equal(calls[0].evidenceScope, 'implementation');
+    assert.equal(calls[0].maxTokens, 500);
+    assert.equal(calls[0].useEmbeddings, undefined);
+    const relation = { action: 'follow', relation: 'definition', ref: 'e1.test', query: 'LIMIT' };
+    await call(relation);
+    assert.equal(calls[1].relation, 'definition');
+    for (const invalid of [
+      { ...args, mode: 'hybrid' },
+      { ...args, reranker: 'other' },
+      { ...args, query: 'x'.repeat(1201) },
+      { ...args, python: 'untrusted' },
+      { ...args, modelPath: 'untrusted' },
+      { action: 'discover', query: 'x'.repeat(301) },
+      { action: 'read', ref: 'x', reranker: 'bm25' },
+      { action: 'evidence' },
+      { ...relation, query: undefined },
+    ]) {
+      const result = await call(invalid);
+      assert.equal(result.structuredContent.error.code, 'INVALID_ARGUMENTS');
+    }
+    assert.equal(calls.length, 2);
   } finally {
     await s.close();
   }

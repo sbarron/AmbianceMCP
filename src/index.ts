@@ -49,6 +49,11 @@ export class AmbianceMCPServer {
   private readonly env: NodeJS.ProcessEnv;
   private runtime?: typeof import('@jackjackstudios/ambiance-cli/runtime') & {
     disposeRuntime?: () => Promise<void>;
+    runtimeCapabilities?: {
+      structuredEvidence?: boolean;
+      explorationHarness?: number;
+      editAssistance?: number;
+    };
   };
 
   constructor(execute?: RuntimeExecutor, env: NodeJS.ProcessEnv = process.env) {
@@ -77,6 +82,67 @@ export class AmbianceMCPServer {
             );
           this.runtime = runtime;
         }
+        if (
+          operation === 'explore' &&
+          (args.harnessMode === 'assist' ||
+            args.action === 'inventory' ||
+            args.action === 'prepareEdit' ||
+            args.edits !== undefined ||
+            args.offset !== undefined) &&
+          this.runtime!.runtimeCapabilities?.editAssistance !== 1
+        )
+          throw Error(
+            'File inventory and edit assistance require a matching CLI runtime with editAssistance v1.'
+          );
+        if (operation === 'explore' && args.harnessMode !== undefined) {
+          if (args.harnessId === undefined) throw Error('harnessMode requires a harnessId');
+          if ((this.runtime!.runtimeCapabilities?.explorationHarness ?? 0) < 2)
+            throw Error(
+              'Selecting harnessMode requires a CLI runtime with exploration harness v2.'
+            );
+        }
+        if (
+          operation === 'explore' &&
+          (args.harnessId !== undefined ||
+            (args.action === 'search' && args.queries !== undefined)) &&
+          !this.runtime!.runtimeCapabilities?.explorationHarness
+        )
+          throw Error(
+            'Use a CLI runtime with exploration harness support for task budgets or batched literal search.'
+          );
+        if (
+          operation === 'explore' &&
+          (args.action === 'evidence' || args.relation === 'definition') &&
+          !this.runtime!.runtimeCapabilities?.structuredEvidence
+        )
+          throw new Error(
+            'This action requires a CLI runtime with structured evidence. Install the matching CLI build or set AMBIANCE_CLI_RUNTIME_PATH to its runtime API.'
+          );
+        if (
+          operation === 'explore' &&
+          (args.mode === 'graph' ||
+            args.mode === 'auto' ||
+            args.action === 'graph' ||
+            args.action === 'graphStatus')
+        ) {
+          const graph = (
+            this.runtime!.runtimeCapabilities as
+              | {
+                  localCodeGraph?: { version: number; operations: string[]; autoRouting?: boolean };
+                }
+              | undefined
+          )?.localCodeGraph;
+          if (
+            graph?.version !== 1 ||
+            (args.mode === 'auto' && !graph.autoRouting) ||
+            (args.graphBackend !== undefined &&
+              !(graph as { backends?: string[] }).backends?.includes(args.graphBackend)) ||
+            !graph.operations?.includes(args.action === 'graph' ? args.relation : args.action)
+          )
+            throw Error(
+              'This action requires a CLI runtime with local code graph support. Install the matching CLI build or set AMBIANCE_CLI_RUNTIME_PATH.'
+            );
+        }
         return this.runtime!.executeRuntime(operation, args, options);
       };
     }
@@ -87,7 +153,7 @@ export class AmbianceMCPServer {
         capabilities: { tools: {} },
         instructions:
           "Use the task's repository or worktree. Pass its absolute path as projectPath on project calls, including reads and follows. If needed, run git rev-parse --show-toplevel in the task's working directory. Update projectPath when switching repositories. You can omit it when the client shares a single workspace root. If asked to choose a root, retry the same call with the task's path. " +
-          "Build context under the host agent's direction. local_explore discover ranks issue words with lexical retrieval by default; opt-in hybrid uses a ready local index and reports fallback. search remains literal. Batch queries or selected reads, and reuse returned refs to read or follow; choose each next hop from inspected source. Its maxTokens is the shared JSON evidence budget; transport allowance is automatic. Returned source counts as inspection. Verify HTTP prefixes and call wiring: candidate links are not proven execution edges. Re-search after source edits. Direct reads and normal source tools are also available; no exploration or context call is mandatory. Stop when the task is grounded and verify changes.",
+          'Use local_explore with mode=auto for single source questions, search for literal matches and graph for static relationships. Reuse refs to read source. Verify call wiring and re-search after edits. Choose the next step from the evidence.',
       }
     );
     this.server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -112,7 +178,7 @@ export class AmbianceMCPServer {
             ? input.maxTokens
             : 3000
         );
-      const args = parsed.data;
+      const args: Record<string, any> = parsed.data;
       const responseBudget =
         tool.operation === 'explore' ? Math.min(64000, args.maxTokens * 4 + 1024) : args.maxTokens;
       if (
@@ -187,11 +253,93 @@ export class AmbianceMCPServer {
           runtimeArgs.excludePatterns = [
             ...new Set([...(runtimeArgs.excludePatterns ?? []), ...implementationExcludes]),
           ];
-        if (tool.operation === 'explore') runtimeArgs.maxEncodedChars = responseBudget * 4 - 1024;
+        if (tool.operation === 'explore') {
+          runtimeArgs.maxEncodedChars = responseBudget * 4 - 1024;
+          if (args.graphBackend !== undefined && args.mode !== 'graph')
+            return errorResult(
+              name,
+              'INVALID_ARGUMENTS',
+              'graphBackend requires mode=graph.',
+              responseBudget
+            );
+          if (args.action === 'search' && Boolean(args.query) === Boolean(args.queries))
+            return errorResult(
+              name,
+              'INVALID_ARGUMENTS',
+              'Search requires either query or queries.',
+              responseBudget
+            );
+          const isGraph = args.action === 'graph';
+          const pathQuery = args.relation === 'path';
+          const graphOnly = ['callers', 'callees', 'impact', 'path'];
+          const invalidGraph =
+            ![...graphOnly, 'references', 'dependencies'].includes(args.relation) ||
+            Boolean(args.symbol) === Boolean(args.ref) ||
+            (args.ref && args.filePath) ||
+            args.query ||
+            args.mode ||
+            (pathQuery
+              ? Boolean(args.toSymbol) === Boolean(args.toRef)
+              : args.toSymbol || args.toRef);
+          if (
+            ((args.mode === 'graph' || args.mode === 'auto') &&
+              !['inspect', 'discover'].includes(args.action)) ||
+            (args.mode === 'auto' &&
+              (!args.query || args.queries || args.sessionId || args.reranker)) ||
+            (isGraph && invalidGraph) ||
+            (!isGraph &&
+              (args.depth !== undefined ||
+                args.toSymbol ||
+                args.toRef ||
+                graphOnly.includes(args.relation)))
+          )
+            return errorResult(
+              name,
+              'INVALID_ARGUMENTS',
+              'Use a single graph anchor and a destination only for path.',
+              responseBudget
+            );
+          if (
+            (args.action !== 'evidence' &&
+              (args.reranker !== undefined || args.query?.length > 300)) ||
+            (args.action === 'evidence' && (!args.query || args.mode || args.queries)) ||
+            (args.relation === 'definition' && (args.action !== 'follow' || !args.query))
+          )
+            return errorResult(
+              name,
+              'INVALID_ARGUMENTS',
+              'Use a single query for evidence, up to 300 characters for other actions, and an identifier query to follow a definition.',
+              responseBudget
+            );
+          if (evidenceScope !== undefined) {
+            if (
+              !['inventory', 'prepareEdit', 'discover', 'evidence', 'graph'].includes(
+                args.action
+              ) &&
+              args.mode !== 'graph' &&
+              args.mode !== 'auto'
+            )
+              return errorResult(
+                name,
+                'INVALID_ARGUMENTS',
+                'evidenceScope only applies to discover, evidence, inventory, prepareEdit or graph lookup',
+                responseBudget
+              );
+            runtimeArgs.evidenceScope = evidenceScope;
+          }
+        }
         const result = await Promise.race([
           this.execute(tool.operation, runtimeArgs, { signal: extra.signal }),
           cancelled,
         ]);
+        if (
+          tool.operation === 'explore' &&
+          evidenceScope === 'implementation' &&
+          result?.metadata?.evidenceScope !== evidenceScope
+        )
+          throw new Error(
+            'This CLI runtime did not apply implementation scope. Use a matching CLI build or omit evidenceScope to search all files.'
+          );
         return successResult(name, result, responseBudget, {
           projectPath: runtimeArgs.projectPath,
           format: args.format || 'index',
@@ -242,6 +390,11 @@ export class AmbianceMCPServer {
   }
   async start(): Promise<void> {
     await this.connect(new StdioServerTransport());
+    // A persistent local encoder holds stdio pipes. Release it when the host
+    // disconnects, even if the host does not send a termination signal.
+    process.stdin.once('end', () => {
+      this.close().catch(error => process.stderr.write(String(error) + '\n'));
+    });
   }
   async close(): Promise<void> {
     try {

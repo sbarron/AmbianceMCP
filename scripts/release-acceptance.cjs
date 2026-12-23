@@ -50,7 +50,36 @@ async function checkDiscovery(installed, fixture, home) {
     assert.ok(
       read.evidence.some(item => item.completeSymbol && item.content.includes("return 'installed'"))
     );
-    return { matchedRankedTargets: mcp.targets.length, cliReferenceReadOverMcp: true };
+    const graph = spawnSync(
+      process.execPath,
+      [entry, 'graph', 'build', '--project-path', fixture, '--json'],
+      { cwd: fixture, env, encoding: 'utf8', timeout: 30000 }
+    );
+    assert.equal(graph.status, 0, graph.stderr || graph.stdout);
+    assert.equal(JSON.parse(graph.stdout).status, 'ready');
+    const task = { harnessId: 'packed-p0', harnessMode: 'fixed' };
+    const inspection = await get({
+      ...task,
+      action: 'inspect',
+      mode: 'auto',
+      query: 'fixtureAnchor',
+    });
+    assert.equal(inspection.metadata.graph.effectiveMode, 'graph');
+    assert.ok(!inspection.metadata.graph.dense);
+    assert.equal(inspection.harness.remaining, 5);
+    assert.ok(inspection.evidence.some(e => e.file === 'source.ts'));
+    const repeat = await get({ ...task, action: 'read', ref: inspection.targets[0].ref });
+    assert.equal(repeat.harness.remaining, 4);
+    assert.equal(repeat.harness.omitted, 1);
+    assert.equal(repeat.evidence.length, 0);
+    const files = await get({ action: 'inventory', query: 'source.ts' });
+    assert.deepEqual(files.inventory.files, ['source.ts']);
+    return {
+      matchedRankedTargets: mcp.targets.length,
+      cliReferenceReadOverMcp: true,
+      graphAndFixedP0: true,
+      inventory: true,
+    };
   } finally {
     await client.close();
   }
@@ -74,6 +103,7 @@ function npm(args, cwd) {
 }
 
 async function main() {
+  delete process.env.AMBIANCE_CLI_RUNTIME_PATH;
   const repo = path.resolve(__dirname, '..');
   const args = process.argv.slice(2);
   const registryCli = args.includes('--registry-cli');
@@ -136,6 +166,11 @@ async function main() {
     const lock = JSON.parse(fs.readFileSync(path.join(consumer, 'package-lock.json'), 'utf8'));
     const cliEntry = lock.packages['node_modules/@jackjackstudios/ambiance-cli'];
     assert.equal(cliEntry.integrity, cliIntegrity);
+    assert.equal(
+      cliIntegrity,
+      require('../package-lock.json').packages['node_modules/@jackjackstudios/ambiance-cli']
+        .integrity
+    );
     if (registryCli) {
       assert.equal(
         cliEntry.resolved,

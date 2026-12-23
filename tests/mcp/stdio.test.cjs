@@ -24,7 +24,7 @@ test(
       );
       await checkStdio(path.resolve(__dirname, '../..'), project, path.join(root, 'home'));
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 );
