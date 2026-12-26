@@ -18,6 +18,69 @@ test('MCP and CLI share a model-free graph across processes', async t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'graph-mcp-'));
   const root = path.join(base, 'project');
   fs.mkdirSync(root);
+  const python = require(runtime).runtimeCapabilities.localCodeGraph.languages?.includes('python');
+  const languages = require(runtime).runtimeCapabilities.localCodeGraph.languages || [];
+  const cases = [
+    [
+      'csharp',
+      'Conditional.cs',
+      'class Cost {\n#if LEGACY\nstatic T Get<T>(T v)\n#else\nstatic T Get<T>([Marker] T v)\n#endif\n{ return v; }\nint Total() => Get<int>(3);\n}',
+      'Cost.Get',
+      'Cost.Total',
+    ],
+    [
+      'go',
+      'calc.go',
+      'package cart\nfunc GoFee() int {return 1}\nfunc GoCost() int {return GoFee()}',
+      'GoFee',
+      'GoCost',
+    ],
+    [
+      'rust',
+      'lib.rs',
+      'fn rust_fee() -> i32 {1}\nfn rust_cost()->i32{rust_fee()}',
+      'rust_fee',
+      'rust_cost',
+    ],
+    [
+      'csharp',
+      'Calc.cs',
+      'class Calc {\nint Fee()=>1;\nint Cost()=>Fee();\n}',
+      'Calc.Fee',
+      'Calc.Cost',
+    ],
+    [
+      'cpp',
+      'calc.cpp',
+      'namespace cart {\nint fee(){return 1;}\nint cost(){return fee();}\n}',
+      'cart.fee',
+      'cart.cost',
+    ],
+    [
+      'c',
+      'calc.c',
+      'int c_fee(void){return 1;}\nint c_cost(void){return c_fee();}',
+      'c_fee',
+      'c_cost',
+    ],
+  ];
+  for (const [language, file, text] of cases)
+    if (languages.includes(language)) fs.writeFileSync(path.join(root, file), text);
+  if (python) {
+    fs.writeFileSync(
+      path.join(root, 'config.py'),
+      'opts = configure(\r\n    size=1,\r\n    scale=2,\r\n)\r\n'
+    );
+    fs.writeFileSync(path.join(root, 'billing.py'), 'def order_total(n):\r\n    return n * 2\r\n');
+    fs.writeFileSync(
+      path.join(root, 'models.py'),
+      'class Bill:\r\n    def unit_cost(self): return 10\r\n    def total(self): return self.unit_cost()\r\nclass Item:\r\n    def unit_cost(self): return 1\r\n'
+    );
+    fs.writeFileSync(
+      path.join(root, 'orders.py'),
+      'from billing import order_total as calc\ndef checkout(): return calc(3)\n'
+    );
+  }
   fs.writeFileSync(
     path.join(root, 'price.ts'),
     'export function price(){return 10}\nexport function cart(){return price()}'
@@ -57,6 +120,7 @@ test('MCP and CLI share a model-free graph across processes', async t => {
   const env = {
     ...process.env,
     AMBIANCE_GRAPH: 'explicit',
+    AMBIANCE_MCP_TOOLS: 'graph',
     AMBIANCE_CLI_RUNTIME_PATH: runtime,
     AMBIANCE_HOME: path.join(base, 'home'),
     WORKSPACE_FOLDER: root,
@@ -92,6 +156,196 @@ test('MCP and CLI share a model-free graph across processes', async t => {
       { env, cwd: root }
     );
     await client.connect(transport);
+    const graphStatus = await result({ action: 'graphStatus' });
+    for (const [language, file, , symbol, caller] of cases) {
+      if (!languages.includes(language)) continue;
+      assert.ok(graphStatus.metadata.graph.languages.includes(language));
+      const hits = await result({ action: 'graph', relation: 'callers', symbol, filePath: file });
+      assert.deepEqual(
+        hits.targets.map(t => t.symbol),
+        [symbol, caller]
+      );
+      assert.equal(hits.metadata.graph.callSites, 1);
+      const named = await result({
+        action: 'read',
+        filePath: file,
+        symbol,
+        harnessId: 'compiled-' + language,
+        harnessMode: 'fixed',
+      });
+      assert.equal(named.evidence[0].symbol, symbol);
+      assert.equal(named.evidence[0].hash, undefined);
+      if (file === 'Conditional.cs') {
+        const initial = await result({
+          action: 'inspect',
+          mode: 'graph',
+          query: symbol,
+          harnessId: 'first-discovery',
+          harnessMode: 'fixed',
+        });
+        assert.ok(initial.related.some(h => h.kind === 'caller' && h.line === 8));
+        const checked = await result({
+          action: 'prepareEdit',
+          edits: [
+            { filePath: 'Conditional.cs', old: 'Get<T>(T v)', new: 'Get<T>(T v,int other)' },
+            {
+              filePath: 'Conditional.cs',
+              old: 'Get<T>([Marker] T v)',
+              new: 'Get<T>([Marker] T v,int other)',
+            },
+          ],
+        });
+        assert.equal(checked.checks[0].kind, 'signature');
+        const audit = await result({
+          action: 'checkEdits',
+          harnessId: 'compiled-csharp',
+          harnessMode: 'fixed',
+        });
+        assert.ok(audit.postEdit.tracked >= 1);
+        assert.equal(audit.postEdit.changed, 0);
+        assert.equal(audit.harness.remaining, 5);
+        assert.match(named.evidence[0].content, /#if LEGACY[\s\S]*#else[\s\S]*#endif/);
+        assert.equal(named.evidence[0].localCallers[0].line, 8);
+      }
+      assert.equal(named.evidence[0].localCallers[0].symbol, caller);
+      const reverse = await result({
+        action: 'read',
+        filePath: file,
+        symbol: caller,
+        harnessId: 'compiled-reverse-' + language,
+        harnessMode: 'fixed',
+      });
+      assert.ok(
+        reverse.evidence[0].editContext.some(
+          h => h.kind === 'callDefinition' && h.symbol === symbol
+        )
+      );
+    }
+    if (python) {
+      assert.ok(graphStatus.metadata.graph.languages.includes('python'));
+      const batch = await result({
+        action: 'read',
+        harnessMode: 'fixed',
+        harnessId: 'python-batch',
+        selections: [
+          { filePath: 'models.py', symbol: 'Bill.unit_cost' },
+          { filePath: 'models.py', symbol: 'unit_cost' },
+          { filePath: 'models.py', startLine: 4, endLine: 50 },
+        ],
+      });
+      assert.deepEqual(
+        batch.results.map(r => r.outcome),
+        ['delivered', 'error', 'delivered']
+      );
+      assert.equal(batch.evidence[0].content, '    def unit_cost(self): return 10');
+      assert.deepEqual(batch.evidence[0].localCallers, [{ symbol: 'Bill.total', line: 3 }]);
+      assert.deepEqual(batch.evidence[0].callerContext, {
+        start: 3,
+        end: 3,
+        content: '    def total(self): return self.unit_cost()',
+      });
+      assert.equal(batch.harness.remaining, 5);
+      assert.deepEqual(batch.rangeRecoveries, [{ index: 2, requestedEnd: 50, actualEnd: 6 }]);
+      assert.equal(batch.evidence[1].end, 6);
+      const range = await result({
+        action: 'read',
+        harnessMode: 'fixed',
+        harnessId: 'range-anchors',
+        filePath: 'models.py',
+        startLine: 2,
+        endLine: 2,
+      });
+      const [item] = range.evidence;
+      assert.deepEqual(item.localCallers, [
+        { callee: 'Bill.unit_cost', symbol: 'Bill.total', line: 3 },
+      ]);
+      assert.equal(item.callerContext.content, '    def total(self): return self.unit_cost()');
+      assert.deepEqual(item.editAnchor, { line: 2, old: item.content });
+      assert.equal(range.harness.remaining, 5);
+      assert.ok(
+        range.harness.guidance.includes(
+          'Copy exact line endings in old and new. For CRLF use \\r\\n in JSON.'
+        )
+      );
+      assert.match(range.harness.guidance, /unique old text within one excerpt.*gapBefore/);
+      const preview = await result({
+        action: 'inspect',
+        mode: 'graph',
+        query: 'order_total',
+        harnessMode: 'fixed',
+        harnessId: 'short-preview',
+        maxLines: 1,
+      });
+      assert.equal(preview.evidence[0].content, 'def order_total(n):');
+      assert.equal(preview.harness.batchedReads, 0);
+      const invalidInspect = await call({
+        action: 'inspect',
+        mode: 'auto',
+        query: 'bill',
+        queries: ['price'],
+        harnessId: 'range-anchors',
+        harnessMode: 'fixed',
+      });
+      assert.equal(invalidInspect.isError, true);
+      assert.match(invalidInspect.content[0].text, /one query for inspect/);
+      const config = await result({
+        action: 'read',
+        harnessMode: 'fixed',
+        harnessId: 'range-anchors',
+        filePath: 'config.py',
+        startLine: 1,
+        endLine: 2,
+      });
+      assert.equal(config.harness.remaining, 4);
+      assert.equal(config.evidence[0].editContext[0].content, '    scale=2,\r\n)');
+      const invalid = await call({
+        action: 'prepareEdit',
+        edits: [
+          {
+            filePath: 'models.py',
+            old: 'return self.unit_cost()',
+            new: 'return self.unit_cost(arg=arg=arg)',
+          },
+        ],
+      });
+      assert.equal(invalid.isError, true);
+      const order = await result({
+        action: 'inspect',
+        mode: 'auto',
+        scope: 'billing.py',
+        query: 'order_total',
+      });
+      assert.equal(order.metadata.graph.effectiveMode, 'graph');
+      assert.equal(order.evidence[0].content, 'def order_total(n):\r\n    return n * 2');
+      const scoped = await result({
+        action: 'graph',
+        relation: 'callers',
+        ref: order.targets[0].ref,
+      });
+      assert.deepEqual(scoped.relationships, []);
+      const callers = await result({
+        action: 'graph',
+        relation: 'callers',
+        symbol: 'order_total',
+        filePath: 'billing.py',
+      });
+      assert.deepEqual(
+        callers.targets.map(t => t.symbol),
+        ['order_total', 'checkout']
+      );
+    } else {
+      assert.ok(!graphStatus.metadata.graph.languages.includes('python'));
+      assert.ok(
+        (
+          await call({
+            action: 'graph',
+            relation: 'callers',
+            symbol: 'order_total',
+            filePath: 'billing.py',
+          })
+        ).isError
+      );
+    }
     const win = await result({
       action: 'inspect',
       mode: 'graph',
@@ -166,7 +420,53 @@ test('MCP and CLI share a model-free graph across processes', async t => {
       assert.ok((await call({ action: 'prepareEdit', edits: [edits[0], edits[0]] })).isError);
     }
     if (require(runtime).runtimeCapabilities?.explorationHarness) {
-      const task = { harnessId: 'cart-repair' };
+      {
+        const graphTool = (await client.listTools()).tools.find(t => t.name === 'local_graph');
+        assert.ok(graphTool.annotations.readOnlyHint);
+        assert.ok(graphTool.inputSchema.properties.relation.enum.includes('callers'));
+        const task = { harnessId: 'agent-graph', harnessMode: 'fixed' };
+        const graph = args =>
+          client.callTool({
+            name: 'local_graph',
+            arguments: { ...task, projectPath: root, ...args },
+          });
+        const first = await graph({ query: 'price' });
+        assert.ok(!first.isError, first.content[0].text);
+        const found = first.structuredContent.data;
+        assert.equal(found.metadata.graph.status, 'ready');
+        assert.equal(found.metadata.graph.dense, false);
+        assert.equal(found.harness.remaining, 5);
+        const linked = await graph({ ref: found.targets[0].ref, relation: 'callers' });
+        assert.ok(linked.structuredContent.data.targets.some(x => x.symbol === 'cart'));
+        assert.equal(linked.structuredContent.data.harness.remaining, 4);
+        assert.ok((await graph({ query: 'price', symbol: 'price' })).isError);
+        assert.ok((await graph({ relation: 'path', symbol: 'cart' })).isError);
+        assert.ok((await graph({ query: 'price', action: 'search' })).isError);
+        assert.ok((await graph({ query: 'price', maxTargets: 6 })).isError);
+        const read = await result({ ...task, action: 'read', ref: found.targets[0].ref });
+        assert.equal(read.harness.remaining, 3);
+      }
+      {
+        const task = { harnessMode: 'fixed', harnessId: 'lexical-cart' };
+        const first = await result({ ...task, action: 'inspect', query: 'price' });
+        assert.equal(first.harness.remaining, 5);
+        assert.equal(first.metadata.graph, undefined);
+        const graph = await result({
+          harnessId: task.harnessId,
+          action: 'graph',
+          ref: first.evidence.find(x => x.symbol === 'price').ref,
+          relation: 'callers',
+        });
+        assert.equal(graph.harness.remaining, 4);
+        assert.ok(graph.targets.some(t => t.symbol === 'cart'));
+        assert.equal((await result({ ...task, action: 'checkEdits' })).harness.remaining, 4);
+      }
+      const task = {
+        harnessId: 'cart-repair',
+        ...(require(runtime).runtimeCapabilities.explorationHarness >= 2
+          ? { harnessMode: 'fixed' }
+          : {}),
+      };
       const batch = await result({
         ...task,
         action: 'search',

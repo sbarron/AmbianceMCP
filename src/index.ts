@@ -15,6 +15,22 @@ import { fileURLToPath } from 'node:url';
 import { resolveMcpEnvironment } from './mcp/profile';
 
 const { version } = require('../../package.json');
+// Older pinned CLIs only understand JS/TS. Explicit graph queries should
+// distinguish an unsupported file from a supported file with no matches.
+const graphExtensions: Record<string, string> = {
+  '.py': 'python',
+  '.go': 'go',
+  '.rs': 'rust',
+  '.cs': 'csharp',
+  '.cc': 'cpp',
+  '.cpp': 'cpp',
+  '.cxx': 'cpp',
+  '.hpp': 'cpp',
+  '.hh': 'cpp',
+  '.hxx': 'cpp',
+  '.c': 'c',
+  '.h': 'c',
+};
 const implementationExcludes = [
   ...[
     'test',
@@ -52,6 +68,7 @@ export class AmbianceMCPServer {
     runtimeCapabilities?: {
       structuredEvidence?: boolean;
       explorationHarness?: number;
+      postEditChecks?: number;
       editAssistance?: number;
     };
   };
@@ -94,6 +111,12 @@ export class AmbianceMCPServer {
           throw Error(
             'File inventory and edit assistance require a matching CLI runtime with editAssistance v1.'
           );
+        if (
+          operation === 'explore' &&
+          args.action === 'checkEdits' &&
+          this.runtime!.runtimeCapabilities?.postEditChecks !== 1
+        )
+          throw Error('checkEdits requires a matching CLI runtime with postEditChecks v1.');
         if (operation === 'explore' && args.harnessMode !== undefined) {
           if (args.harnessId === undefined) throw Error('harnessMode requires a harnessId');
           if ((this.runtime!.runtimeCapabilities?.explorationHarness ?? 0) < 2)
@@ -128,7 +151,12 @@ export class AmbianceMCPServer {
           const graph = (
             this.runtime!.runtimeCapabilities as
               | {
-                  localCodeGraph?: { version: number; operations: string[]; autoRouting?: boolean };
+                  localCodeGraph?: {
+                    version: number;
+                    operations: string[];
+                    autoRouting?: boolean;
+                    languages?: string[];
+                  };
                 }
               | undefined
           )?.localCodeGraph;
@@ -142,6 +170,25 @@ export class AmbianceMCPServer {
             throw Error(
               'This action requires a CLI runtime with local code graph support. Install the matching CLI build or set AMBIANCE_CLI_RUNTIME_PATH.'
             );
+          if (args.action === 'graph' || args.mode === 'graph') {
+            for (const value of [args.filePath, args.scope]) {
+              if (typeof value !== 'string') continue;
+              const ext = path.extname(value).toLowerCase();
+              const language = graphExtensions[ext];
+              if (language && !graph.languages?.includes(language))
+                throw Error(
+                  'The configured Ambiance CLI runtime cannot index ' +
+                    ext +
+                    ' files. Set AMBIANCE_CLI_RUNTIME_PATH to a compatible runtime and rebuild the graph, or use lexical search.'
+                );
+            }
+          }
+          if (args.action === 'graphStatus') {
+            const result = await this.runtime!.executeRuntime(operation, args, options);
+            if (result?.metadata?.graph)
+              result.metadata.graph.languages = graph.languages ?? ['javascript', 'typescript'];
+            return result;
+          }
         }
         return this.runtime!.executeRuntime(operation, args, options);
       };
@@ -153,7 +200,10 @@ export class AmbianceMCPServer {
         capabilities: { tools: {} },
         instructions:
           "Use the task's repository or worktree. Pass its absolute path as projectPath on project calls, including reads and follows. If needed, run git rev-parse --show-toplevel in the task's working directory. Update projectPath when switching repositories. You can omit it when the client shares a single workspace root. If asked to choose a root, retry the same call with the task's path. " +
-          'Use local_explore with mode=auto for single source questions, search for literal matches and graph for static relationships. Reuse refs to read source. Verify call wiring and re-search after edits. Choose the next step from the evidence.',
+          (!this.tools.some(tool => tool.name === 'local_graph')
+            ? ''
+            : 'Use local_graph for cross-file questions. A query finds source, and a symbol with relation=callers finds affected code. ') +
+          'Use local_explore for literal search, reads and follow-ups. Reuse refs to read source. Verify call wiring and re-search after edits.',
       }
     );
     this.server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -179,6 +229,30 @@ export class AmbianceMCPServer {
             : 3000
         );
       const args: Record<string, any> = parsed.data;
+      if (name === 'local_graph') {
+        if (args.query !== undefined) {
+          if (
+            args.relation ||
+            args.symbol ||
+            args.ref ||
+            args.filePath ||
+            args.toRef ||
+            args.toSymbol ||
+            args.depth !== undefined ||
+            args.maxTargets > 5
+          )
+            return errorResult(
+              name,
+              'INVALID_ARGUMENTS',
+              'Use a query with up to five targets or a relationship with a declaration.',
+              args.maxTokens
+            );
+          args.action = 'inspect';
+          args.mode = 'graph';
+        } else {
+          args.action = 'graph';
+        }
+      }
       const responseBudget =
         tool.operation === 'explore' ? Math.min(64000, args.maxTokens * 4 + 1024) : args.maxTokens;
       if (
@@ -255,6 +329,13 @@ export class AmbianceMCPServer {
           ];
         if (tool.operation === 'explore') {
           runtimeArgs.maxEncodedChars = responseBudget * 4 - 1024;
+          if (args.action === 'inspect' && args.queries !== undefined)
+            return errorResult(
+              name,
+              'INVALID_ARGUMENTS',
+              'Use one query for inspect. For multiple literals, use search with queries.',
+              responseBudget
+            );
           if (args.graphBackend !== undefined && args.mode !== 'graph')
             return errorResult(
               name,

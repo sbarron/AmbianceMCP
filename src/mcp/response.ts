@@ -89,7 +89,7 @@ export function errorResult(tool: string, code: string, message: string, maxToke
               ? 'Check the tool input schema and retry.'
               : code === 'CANCELLED'
                 ? 'Work already started may finish; check status before retrying a mutation.'
-                : tool === 'local_explore'
+                : tool === 'local_explore' || tool === 'local_graph'
                   ? 'Check projectPath and target/session IDs. Re-search after source edits; retry a busy session after its pending call finishes. Increase the response budget if necessary.'
                   : 'Check projectPath and local_runtime_status; retry with useEmbeddings=false for deterministic context.',
       },

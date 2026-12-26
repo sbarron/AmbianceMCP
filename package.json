@@ -1,6 +1,6 @@
 {
   "name": "@jackjackstudios/ambiance-mcp",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Thin MCP interface to the Ambiance CLI project-intelligence runtime",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -38,6 +38,8 @@
   },
   "scripts": {
     "start": "node dist/src/index.js",
+    "start:local-graph": "node scripts/start-local-graph.cjs",
+    "test:local-graph": "node scripts/test-local-graph.cjs",
     "dev": "ts-node src/index.ts",
     "build": "tsc --project tsconfig.json",
     "clean": "rimraf dist",
@@ -57,7 +59,7 @@
     "publish:alpha": "npm run check && npm publish --tag alpha"
   },
   "dependencies": {
-    "@jackjackstudios/ambiance-cli": "0.9.0",
+    "@jackjackstudios/ambiance-cli": "0.10.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },

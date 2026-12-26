@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RuntimeOperation } from '@jackjackstudios/ambiance-cli/runtime';
 
+const harnessMode = z.enum(['fixed', 'range', 'adaptive', 'assist']).optional();
 const optionalText = z.string().min(1).optional();
 const bool = z.boolean().optional();
 const count = (max = 10000) => z.number().int().min(1).max(max).optional();
@@ -128,7 +129,7 @@ export const adapterTools: AdapterTool[] = [
   tool(
     'local_explore',
     'explore',
-    'Use discover or inspect with mode=auto for one query. This tries indexed declarations and source, then lexical search as needed. A ready local semantic index can assist weak prose matches when enabled. Use graphStatus to check the index, mode=graph for graph-only lookup, or action=graph with symbol or ref for callers, callees, dependencies, references, impact or path (toSymbol or toRef). Static results can be incomplete. search is literal. discover also supports lexical (default), hybrid, and batched queries. read accepts a ref, targetIds, selections or a file range. Use follow for a selected target. Re-search after edits. maxTokens covers all returned evidence.',
+    'Read individual files and search literal text. For one query, discover or inspect uses lexical lookup by default. Optional mode=auto tries indexed declarations and source first. A ready local semantic index can assist weak prose matches when enabled. Use graphStatus to check the index and languages supported by the CLI runtime, mode=graph for graph-only lookup, or action=graph with symbol or ref for callers, callees, dependencies, references, impact or path (toSymbol or toRef). Static results can be incomplete. search is literal. discover also supports lexical (default), hybrid, and batched queries. read accepts a ref, targetIds, selections or a file range. Use follow for a selected target. Re-search after edits. maxTokens covers all returned evidence.',
     {
       harnessId: z
         .string()
@@ -137,12 +138,9 @@ export const adapterTools: AdapterTool[] = [
         .describe(
           'Reuse one fresh ID per task. Batches reads, omits unchanged source and reports remaining calls.'
         ),
-      harnessMode: z
-        .enum(['fixed', 'range', 'adaptive', 'assist'])
-        .optional()
-        .describe(
-          'Set with harnessId on the first call. Fixed (default) allows six calls. Assist adds a file list and unique edit anchors to fixed. Range clips reads at EOF. Adaptive adds one bounded recovery call for a late gap.'
-        ),
+      harnessMode: harnessMode.describe(
+        'Fixed (default) allows six calls. Batch missing reads. Hosts can call checkEdits after saving a file.'
+      ),
       offset: z
         .number()
         .int()
@@ -169,7 +167,7 @@ export const adapterTools: AdapterTool[] = [
         .max(10)
         .optional()
         .describe(
-          'prepareEdit only. Supply unique old text or inclusive line range per file, optional replacement and expectedHash. Returns exact old and new with the file’s LF or CRLF. Mixed endings require literal text. Read-only.'
+          'prepareEdit only. Supply unique old text or inclusive lines per file, optional replacement and expectedHash. Returns exact text with LF or CRLF. Mixed endings require literal text. Review advisory checks on the combined preview when present. Read-only.'
         ),
       graphBackend: z
         .enum(['none', 'index'])
@@ -188,6 +186,7 @@ export const adapterTools: AdapterTool[] = [
           'graphStatus',
           'inventory',
           'prepareEdit',
+          'checkEdits',
           'inspect',
           'search',
           'discover',
@@ -263,7 +262,9 @@ export const adapterTools: AdapterTool[] = [
           'routes',
         ])
         .optional(),
-      maxTargets: count(50),
+      maxTargets: count(50).describe(
+        'Use 1-5 for inspect with graph or auto routing. Use discover for up to 50 targets.'
+      ),
       maxTokens: z
         .number()
         .int()
@@ -274,6 +275,44 @@ export const adapterTools: AdapterTool[] = [
           'Budget for the shared JSON evidence payload, identical to CLI explore --max-tokens. MCP framing allowance is automatic; no separate contextTokens parameter.'
         ),
     }
+  ),
+  tool(
+    'local_graph',
+    'explore',
+    'Find code across files using the local code graph. Send query alone for ranked source excerpts. To trace a change, send relation with one symbol or declaration ref. Use callers for affected code, callees for implementation, or path with toSymbol or toRef. Results are static and can be incomplete.',
+    {
+      harnessId: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,80}$/)
+        .optional()
+        .describe('Reuse the local_explore task ID and its remaining calls.'),
+      harnessMode,
+      query: z
+        .string()
+        .trim()
+        .min(1)
+        .max(300)
+        .optional()
+        .describe('Short description or name for source lookup only.'),
+      relation: formats('callers', 'callees', 'references', 'dependencies', 'impact', 'path'),
+      symbol: z
+        .string()
+        .trim()
+        .min(1)
+        .max(300)
+        .optional()
+        .describe('Declaration to trace. Use filePath to disambiguate.'),
+      ref: z.string().min(1).max(160).optional(),
+      filePath: optionalText,
+      toSymbol: z.string().trim().min(1).max(300).optional(),
+      toRef: z.string().min(1).max(160).optional(),
+      depth: count(3),
+      scope: optionalText,
+      evidenceScope: formats('implementation', 'all'),
+      maxTargets: count(50).describe('At most 5 for a query.'),
+      maxTokens: z.number().int().min(256).max(16000).default(4000),
+    },
+    'graph'
   ),
   tool(
     'local_context',
@@ -579,7 +618,11 @@ export function selectTools(env: NodeJS.ProcessEnv = process.env): AdapterTool[]
   // Existing embedding-enabled configurations retain their maintenance tool.
   if (env.USE_LOCAL_EMBEDDINGS === 'true' || env.USE_LOCAL_STORAGE === 'true')
     groups.add('maintenance');
-  return adapterTools.filter(t => t.group === 'core' || groups.has(t.group) || groups.has('all'));
+  return adapterTools.filter(
+    t =>
+      !(t.name === 'local_graph' && env.AMBIANCE_GRAPH === 'off') &&
+      (t.group === 'core' || groups.has(t.group) || groups.has('all'))
+  );
 }
 
 export function describeTool(t: AdapterTool) {

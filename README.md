@@ -7,34 +7,41 @@ source, and refine the next query using what the code reveals.
 Ambiance MCP shares its retrieval engine with Ambiance CLI. Local code retrieval
 works without an LLM API key. AI advice and cloud tools are optional.
 
-## What's new in 0.6.0
+## What's new in 0.7.0
 
-MCP 0.6.0 installs Ambiance CLI 0.9.0 automatically. The server uses that
-runtime for local graphs, bounded exploration and edit previews. No separate
-CLI installation or runtime path override is needed.
+MCP 0.7.0 installs Ambiance CLI 0.10.0 as its runtime. The default tools work without a graph.
+Fixed P0 keeps six exploration calls per task. A direct read with a valid start can recover
+the available lines at EOF. Check `rangeRecoveries` for the actual end. Reads can return
+same-file callers, a unique `editAnchor` and the exact `gapBefore` between excerpts.
 
-To get started, [connect your MCP client](#connect-your-mcp-client). For local
-graph navigation without embeddings, set `USE_LOCAL_EMBEDDINGS=false` in the
-server environment and run this once from your project's root:
-
-```bash
-npx -y @jackjackstudios/ambiance-cli@0.9.0 graph build --project-path . --json
-```
-
-After changing files, repeat the command with `graph sync`. Use the same
-project path and Ambiance home for the CLI and MCP server.
+After saving an edit, a host can send `{"action":"checkEdits","harnessId":"repair-154"}`
+to `local_explore`. This checks previously observed files without spending another call.
+Treat warnings as advisory and run the project tests.
 
 ## Local graph navigation
 
-Pass a fresh `harnessId` to `local_explore` for each bounded task and reuse it for follow-ups. For example,
-`{"action":"search","queries":["startUpload","cancelUpload"],"harnessId":"repair-153"}`
-looks up both literals and automatically reads matching source within the response
-budget. Batch missing regions with `action: "read"` and `selections`.
-`alreadyDelivered` points to unchanged excerpts from earlier calls.
-Check `harness.remaining` and `harness.guidance`. Fixed P0 defaults to six
-calls. Keep `projectPath` fixed and use the returned
-refs or `sessionId` for individual sources. Omit `harnessId` for ordinary
-exploration.
+The [local graph](docs/local-graphs.md#languages) supports JavaScript, TypeScript,
+Python, Go, Rust, C#, C++ and C without embeddings. To use it, build once in the
+project and run `graph sync` after edits or an upgrade.
+
+```sh
+npx -y @jackjackstudios/ambiance-cli@0.10.0 graph build --project-path . --json
+```
+
+Use `local_explore` with `mode=graph` for lookup or `action=graph` for relationships.
+For a separate `local_graph` tool, set `AMBIANCE_MCP_TOOLS=graph` in the server
+environment and restart the client. Both tools share the same task budget.
+
+```jsonl
+{"query":"cart total calculation","harnessId":"cart-12"}
+{"symbol":"calculateTotal","relation":"callers","harnessId":"cart-12"}
+```
+
+Set `AMBIANCE_GRAPH=auto` to try a ready graph on eligible queries. In fixed P0,
+a first multi-word literal miss can then return related code in the same call.
+`AMBIANCE_GRAPH=off` disables graph access and hides `local_graph`.
+
+## Exploration policies
 
 Set `harnessMode` on the first `local_explore` request. For example,
 `{"harnessId":"repair-154","harnessMode":"adaptive","action":"read","filePath":"src/upload.ts","startLine":1,"endLine":120}`.
@@ -71,7 +78,7 @@ With a built graph, try `local_explore` with `{"action":"discover","mode":"auto"
 
 ## Qwen for local semantic retrieval
 
-MCP 0.6.0 defaults semantic context to **Qwen3-Embedding-0.6B plus
+MCP 0.7.0 defaults semantic context to **Qwen3-Embedding-0.6B plus
 BM25**. Try this profile on larger codebases when you need to find behavior
 across modules and only know how to describe the issue. Ambiance CLI uses its
 lightweight MiniLM profile by default. To opt into Qwen in a compatible CLI build, run
@@ -103,7 +110,7 @@ Ambiance server to its MCP configuration, then reconnect:
   "mcpServers": {
     "ambiance": {
       "command": "npx",
-      "args": ["-y", "@jackjackstudios/ambiance-mcp@0.6.0"]
+      "args": ["-y", "@jackjackstudios/ambiance-mcp@0.7.0"]
     }
   }
 }
@@ -113,8 +120,8 @@ The CLI runtime is installed as a package dependency. Your MCP client launches
 Ambiance over stdio when it connects; a separate server terminal is unnecessary.
 Each connected client sends requests to its own registered server process.
 On Windows, clients that cannot launch `npx` directly can use `"command": "cmd"`
-with `"args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@0.6.0"]`.
-Use `@latest` in place of `@0.6.0` to follow stable releases. See
+with `"args": ["/c", "npx", "-y", "@jackjackstudios/ambiance-mcp@0.7.0"]`.
+Use `@latest` in place of `@0.7.0` to follow stable releases. See
 [building from source](CONTRIBUTING.md#building-from-source) for development.
 
 This configuration enables Qwen for semantic context and requires the assets
@@ -248,6 +255,7 @@ Enable specialized tools with comma-separated `AMBIANCE_MCP_TOOLS` groups:
 
 | Group         | Additional tools                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `graph`       | `local_graph`                                                                                                      |
 | `frontend`    | `frontend_insights`                                                                                                |
 | `maintenance` | `manage_embeddings`                                                                                                |
 | `handoff`     | `local_handoff`                                                                                                    |

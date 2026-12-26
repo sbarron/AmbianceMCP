@@ -35,6 +35,15 @@ test('default discovery is compact, includes deterministic context, and never ex
   try {
     const { tools } = await s.client.listTools();
     assert.equal(tools.length, 9);
+    assert.ok(!tools.some(t => t.name === 'local_graph'));
+    assert.ok(!selectTools({ AMBIANCE_GRAPH: 'auto' }).some(t => t.name === 'local_graph'));
+    for (const group of ['graph', 'all']) {
+      const env = { AMBIANCE_MCP_TOOLS: group };
+      assert.ok(selectTools(env).some(t => t.name === 'local_graph'));
+      assert.ok(
+        !selectTools({ ...env, AMBIANCE_GRAPH: 'off' }).some(t => t.name === 'local_graph')
+      );
+    }
     assert.ok(tools.some(t => t.name === 'manage_embeddings'));
     assert.ok(tools.some(t => t.name === 'local_context'));
     assert.ok(tools.every(t => t.outputSchema && t.inputSchema));
@@ -97,6 +106,11 @@ test('legacy task runtimes keep fixed P0 and reject explicit v2 modes', async t 
     assert.match(r.structuredContent.error.message, /harness v2/);
   }
   assert.ok((await call({ harnessMode: 'unlimited' })).isError);
+  for (const harnessMode of ['explicit', 'targeted', 'guided', 'dedup', 'compact', 'focused']) {
+    const invalid = await call({ harnessMode });
+    assert.ok(invalid.isError);
+    assert.match(invalid.content[0].text, /INVALID_ARGUMENTS/);
+  }
   for (const extra of [
     { harnessMode: 'assist' },
     { action: 'inventory' },
